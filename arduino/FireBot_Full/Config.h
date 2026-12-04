@@ -6,7 +6,7 @@
 #define FW_VERSION "2.0"
 
 // ---------------- PINS (no pin is used twice) ----------------
-const uint8_t PIN_LINE[5] = {A1, A2, A3, A4, A5};   // S1 (left) ... S5 (right)
+const uint8_t PIN_LINE[5] = {A5, A4, A3, A2, A1};   // S1 (left) = A5 ... S5 (right) = A1 : sensor bar mounted reversed
 const uint8_t PIN_FLAME = A0;
 const uint8_t PIN_ENA = 3,  PIN_IN1 = 2,  PIN_IN2 = 4;    // LEFT motor  (PWM = Timer2)
 const uint8_t PIN_ENB = 5,  PIN_IN3 = 10, PIN_IN4 = 12;   // RIGHT motor (PWM = Timer0)

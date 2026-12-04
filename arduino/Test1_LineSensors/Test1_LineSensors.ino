@@ -1,5 +1,5 @@
 // TEST 1 - five digital line sensors  (Serial Monitor 115200)
-const uint8_t PIN_LINE[5] = {A1, A2, A3, A4, A5};   // S1 (left) ... S5 (right)
+const uint8_t PIN_LINE[5] = {A5, A4, A3, A2, A1};   // S1 (left) = A5 ... S5 (right) = A1 : sensor bar mounted reversed
 const uint8_t LINE_DETECT_LEVEL = HIGH;             // change to LOW if your module is inverted
 
 void setup() {
