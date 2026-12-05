@@ -18,6 +18,7 @@ from .params import PARAMS
 BOOT_WAIT = 1.8          # opening the port resets an Uno
 HEARTBEAT = 0.4
 PING_PERIOD = 1.0
+WIFI_PORT = "socket://192.168.4.1:2323"     # ESP8266 bridge (esp8266/FireBot_WiFi)
 
 
 def available_ports():
@@ -98,7 +99,8 @@ class RobotLink:
 
     def _run(self, name, baud, boot_wait, stop):
         try:
-            port = serial.Serial(name, baud, timeout=0.004, write_timeout=0.5)
+            # serial_for_url opens normal COM ports and also socket://host:port (Wi-Fi)
+            port = serial.serial_for_url(name, baudrate=baud, timeout=0.004, write_timeout=0.5)
         except (serial.SerialException, OSError, ValueError) as exc:
             self._emit("status", "disconnected", f"Cannot open {name}: {exc}")
             return
@@ -128,7 +130,8 @@ class RobotLink:
         last_seq = None
 
         while not stop.is_set():
-            data = port.read(port.in_waiting or 1)
+            # a network port cannot report how many bytes wait, so read a block with the short timeout
+            data = port.read(512 if "://" in (port.port or "") else port.in_waiting or 1)
             now = time.monotonic()
             if data:
                 buf += data

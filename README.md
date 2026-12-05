@@ -199,3 +199,6 @@ Serial Monitor (set "Newline") shows readable status before the GUI connects. Ty
 
 ## STM32F103 (Blue Pill) version
 See [README_STM32.md](README_STM32.md). The same GUI works with both boards.
+
+## Wi-Fi (ESP8266)
+See [README_WiFi.md](README_WiFi.md).

@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 
 from . import protocol as proto
-from .link import RobotLink, available_ports
+from .link import RobotLink, available_ports, WIFI_PORT
 from .params import ARDUINO_COUNT, BOOLS, BY_NAME, GROUPS, PARAMS, clamp, fmt
 from .tuner import SmartTuner, advice, metrics
 from .widgets import (BG, BLUE, CARD, CYAN, DIM, GREEN, GRID, ORANGE, PINK, PURPLE, RED, TEXT, YELLOW,
@@ -438,7 +438,7 @@ class App(ctk.CTk):
     def refresh_ports(self):
         ports = available_ports()
         current = self.port_box.get()
-        self.port_box.configure(values=ports or [""])
+        self.port_box.configure(values=ports + [WIFI_PORT])
         if not current or (current not in ports and current.upper().startswith("COM")):
             self.port_box.set(ports[0] if ports else "")
 
