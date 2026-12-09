@@ -1,0 +1,2 @@
+Unzip INTO your project folder, replace files, run Build_Windows.bat, then reinstall the new Setup.exe.
+(Patch 2 includes nothing from patch 1; apply patch 1 first if you have not.)

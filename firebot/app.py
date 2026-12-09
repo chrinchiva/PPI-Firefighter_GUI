@@ -1,6 +1,7 @@
 """PPI FireBot Studio - CustomTkinter control and tuning application."""
 import csv
 import json
+import sys
 import queue
 import time
 import tkinter as tk
@@ -8,48 +9,23 @@ from collections import deque
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
+from PIL import Image
 
+from core import khmer, paths, proc, updater
+from core import version as V
+from core.i18n import tr
+from . import pages
 from . import protocol as proto
-from .link import RobotLink, available_ports
-from .params import BOOLS, BY_NAME, GROUPS, PARAMS, clamp, fmt
+from .kwidgets import KLabel
+from .link import RobotLink, available_ports, WIFI_PORT
+from .params import ARDUINO_COUNT, BOOLS, BY_NAME, GROUPS, PARAMS, clamp, fmt
 from .tuner import SmartTuner, advice, metrics
 from .widgets import (BG, BLUE, CARD, CYAN, DIM, GREEN, GRID, ORANGE, PINK, PURPLE, RED, TEXT, YELLOW,
                       Bar, Card, FlameRadar, SensorView, StripChart)
+from .ui import FONT_B, append, button, check_row, replace, textbox
 
 STATE_COLORS = ["#475569", "#059669", "#d97706", "#7c3aed", "#9333ea", "#2563eb",
                 "#0891b2", "#16a34a", "#ca8a04", "#dc2626", "#db2777"]
-FONT_B = ("Segoe UI", 13, "bold")
-
-
-def button(parent, text, color, command=None, **kw):
-    kw.setdefault("height", 32)
-    kw.setdefault("font", FONT_B)
-    dark_text = color in (GREEN, YELLOW, CYAN, ORANGE)
-    return ctk.CTkButton(parent, text=text, fg_color=color, hover_color=GRID, command=command,
-                         text_color=BG if dark_text else "white", **kw)
-
-
-def textbox(parent, **kw):
-    box = ctk.CTkTextbox(parent, fg_color=BG, font=("Consolas", 12), wrap="word", **kw)
-    box.configure(state="disabled")
-    return box
-
-
-def append(box, text, limit=600):
-    box.configure(state="normal")
-    box.insert("end", text + "\n")
-    lines = int(box.index("end-1c").split(".")[0])
-    if lines > limit:
-        box.delete("1.0", f"{lines - limit}.0")
-    box.see("end")
-    box.configure(state="disabled")
-
-
-def replace(box, text):
-    box.configure(state="normal")
-    box.delete("1.0", "end")
-    box.insert("end", text)
-    box.configure(state="disabled")
 
 
 class ParamRow(ctk.CTkFrame):
@@ -58,7 +34,7 @@ class ParamRow(ctk.CTkFrame):
         self.app, self.name = app, name
         p = BY_NAME[name]
         self.grid_columnconfigure(1, weight=1)
-        ctk.CTkLabel(self, text=p.label, width=205, anchor="w").grid(row=0, column=0, sticky="w", padx=(4, 6))
+        KLabel(self, text=p.label, width=205, anchor="w").grid(row=0, column=0, sticky="w", padx=(4, 6))
         if name in BOOLS:
             self.switch = ctk.CTkSwitch(self, text="", progress_color=GREEN, command=self._switched)
             self.switch.grid(row=0, column=1, sticky="w")
@@ -107,17 +83,21 @@ class ParamRow(ctk.CTkFrame):
 
 
 class App(ctk.CTk):
-    def __init__(self):
+    def __init__(self, settings):
         ctk.set_appearance_mode("dark")
         super().__init__(fg_color=BG)
-        self.title("PPI FireBot Studio  -  Fire Fighting Robot")
+        self.settings = settings
+        self.updates = pages.UpdateService(self, settings)
+        self.title(f"{V.APP_NAME}  -  v{V.VERSION}")
         self.geometry("1340x820")
+        self._set_icon()
         self.minsize(1000, 600)
         if self.tk.call("tk", "windowingsystem") == "win32":
             self.after(300, lambda: self.state("zoomed"))
         self.link = RobotLink()
         self.values = {p.name: float(p.default) for p in PARAMS}
         self.rows = {}
+        self.robot_params = set()    # setting names the connected robot reported
         self.tele = None
         self.history = deque(maxlen=2500)
         self.tuner = None
@@ -135,20 +115,24 @@ class App(ctk.CTk):
         self._build_sidebar()
         self._build_banner()
         self.tabs = ctk.CTkTabview(self, fg_color=BG, segmented_button_selected_color=BLUE,
-                                   segmented_button_fg_color=CARD)
+                                   segmented_button_fg_color=CARD, command=self._on_tab)
         self.tabs.grid(row=1, column=1, sticky="nsew", padx=8)
         names = ["Dashboard", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing", "All Settings", "Debug & Log"]
-        for n in names:
-            self.tabs.add(n)
-        self._tab_dashboard(self.tabs.tab("Dashboard"))
-        self._tab_graphs(self.tabs.tab("Graphs"))
-        self._tab_pid(self.tabs.tab("PID & Adaptive"))
-        self._tab_tuner(self.tabs.tab("Smart Tuner"))
-        self._tab_calibration(self.tabs.tab("Calibration"))
-        self._tab_testing(self.tabs.tab("Testing"))
-        self._tab_settings(self.tabs.tab("All Settings"))
-        self._tab_debug(self.tabs.tab("Debug & Log"))
-        self.message = ctk.CTkLabel(self, text="Choose the COM port and press CONNECT.", anchor="w", text_color=YELLOW)
+        extra = ["Wiring", "Updates", "Preferences"]          # built when first opened
+        self._tab_keys = {tr(n): n for n in names + extra}
+        self._lazy = {"Wiring": pages.build_wiring, "Updates": pages.build_updates, "Preferences": pages.build_prefs}
+        for n in names + extra:
+            self.tabs.add(tr(n))
+        self._khmer_tab_buttons()
+        self._tab_dashboard(self.tabs.tab(tr("Dashboard")))
+        self._tab_graphs(self.tabs.tab(tr("Graphs")))
+        self._tab_pid(self.tabs.tab(tr("PID & Adaptive")))
+        self._tab_tuner(self.tabs.tab(tr("Smart Tuner")))
+        self._tab_calibration(self.tabs.tab(tr("Calibration")))
+        self._tab_testing(self.tabs.tab(tr("Testing")))
+        self._tab_settings(self.tabs.tab(tr("All Settings")))
+        self._tab_debug(self.tabs.tab(tr("Debug & Log")))
+        self.message = KLabel(self, text="Choose the COM port and press CONNECT.", anchor="w", text_color=YELLOW)
         self.message.grid(row=2, column=1, sticky="ew", padx=16, pady=(0, 4))
 
         self.bind("<Escape>", lambda e: self.stop_robot())
@@ -157,13 +141,95 @@ class App(ctk.CTk):
         self.after(20, self._poll)
         self.after(80, self._draw)
         self.after(150, self._periodic)
+        self.after(2500, self._auto_update)
+        self.after(250, self._pump_updates)
+
+    # ================= WINDOW, TABS, UPDATES =================
+    def _set_icon(self):
+        try:
+            if sys.platform == "win32":
+                self.iconbitmap(str(paths.user_asset("icon.ico")))
+            else:
+                from PIL import ImageTk
+                with Image.open(paths.user_asset("logo.png")) as im:
+                    self._icon = ImageTk.PhotoImage(im.convert("RGBA").resize((64, 64)))
+                self.iconphoto(True, self._icon)
+        except Exception:                      # a missing or broken icon must never stop the app
+            pass
+
+    def current_tab(self):
+        """The English name of the open tab (the tab text itself may be Khmer)."""
+        name = self.tabs.get()
+        return self._tab_keys.get(name, name)
+
+    def _on_tab(self):
+        key = self.current_tab()
+        build = self._lazy.pop(key, None)
+        if build:
+            build(self, self.tabs.tab(tr(key)))
+            if key == "Updates":
+                self.updates.pump()
+                for listener in list(self.updates.listeners):
+                    listener()
+
+    def _khmer_tab_buttons(self):
+        """Linux cannot shape Khmer in Tk: draw the tab names as pictures. Windows draws normal text."""
+        if not khmer.available():
+            return
+        try:
+            for name, btn in self.tabs._segmented_button._buttons_dict.items():
+                if khmer.needs_image(name):
+                    pil = khmer.render(name, int(13 * 96 / 72), "#ffffff", True)
+                    img = ctk.CTkImage(light_image=pil, dark_image=pil, size=pil.size)
+                    btn.configure(text="", image=img)
+                    btn._k_img = img
+        except Exception:
+            pass
+
+    def _auto_update(self):
+        if updater.should_check(self.settings):
+            self.updates.check(manual=False)
+
+    def _pump_updates(self):
+        try:
+            if self.updates.pump():
+                self.refresh_update_banner()
+        finally:
+            self.after(250, self._pump_updates)
+
+    def refresh_update_banner(self):
+        info = self.updates.available()
+        if info:
+            self.update_btn.configure(text=f"{tr('Update available')}  v{updater.version_text(info.version)}")
+            if not self.update_btn.winfo_ismapped():
+                self.update_btn.pack(fill="x", padx=10, pady=3, after=self.stats_label)
+        else:
+            self.update_btn.pack_forget()
+
+    def restart(self):
+        """Start a new copy of the app and close this one (used after changing the language)."""
+        try:
+            proc.start_background(proc.restart_command(), detached=True)
+        except OSError as exc:
+            self.say(str(exc), RED)
+            return
+        self.on_close()
 
     # ================= LAYOUT =================
     def _build_sidebar(self):
         side = ctk.CTkScrollableFrame(self, width=218, fg_color=CARD, corner_radius=0)
         side.grid(row=0, column=0, rowspan=3, sticky="nsw")
-        ctk.CTkLabel(side, text="🔥 PPI FireBot", font=("Segoe UI", 20, "bold"), text_color=ORANGE).pack(pady=(10, 0))
-        ctk.CTkLabel(side, text="Studio · Adaptive PID", text_color=DIM).pack()
+        self.logo = None
+        try:
+            with Image.open(paths.user_asset("logo.png")) as im:
+                im = im.convert("RGBA")
+                self.logo = ctk.CTkImage(light_image=im, dark_image=im, size=(64, 64))
+        except Exception:
+            pass
+        if self.logo is not None:
+            KLabel(side, text="", image=self.logo).pack(pady=(10, 0))
+        KLabel(side, text="PPI FireBot", font=("Segoe UI", 20, "bold"), text_color=ORANGE).pack(pady=(4, 0))
+        KLabel(side, text="Studio · Adaptive PID", text_color=DIM).pack()
         row = ctk.CTkFrame(side, fg_color="transparent")
         row.pack(fill="x", padx=10, pady=(8, 2))
         self.port_box = ctk.CTkComboBox(row, values=[""], width=165)
@@ -171,10 +237,11 @@ class App(ctk.CTk):
         button(row, "⟳", BLUE, self.refresh_ports, width=38, height=28).pack(side="right")
         self.connect_btn = button(side, "CONNECT", BLUE, self.toggle_connection)
         self.connect_btn.pack(fill="x", padx=10, pady=3)
-        self.dot = ctk.CTkLabel(side, text="● Disconnected", text_color=RED, font=FONT_B)
+        self.dot = KLabel(side, text="● Disconnected", text_color=RED, font=FONT_B)
         self.dot.pack()
-        self.stats_label = ctk.CTkLabel(side, text="", font=("Consolas", 11), justify="left", text_color=DIM)
+        self.stats_label = KLabel(side, text="", font=("Consolas", 11), justify="left", text_color=DIM)
         self.stats_label.pack(pady=2)
+        self.update_btn = button(side, "Update available", ORANGE, lambda: self.tabs.set(tr("Updates")), height=30)
 
         def add(text, color, cmd, h=32):
             b = button(side, text, color, cmd, height=h)
@@ -182,12 +249,12 @@ class App(ctk.CTk):
             return b
         add("▶  START MISSION", GREEN, self.start_mission, 38)
         add("∞  TUNE RUN (no stop)", CYAN, self.start_tune_run)
-        add("🔍  FIRE SCAN TEST", PURPLE, self.start_scan)
+        add("◎  FIRE SCAN TEST", PURPLE, self.start_scan)
         add("■  STOP   (Esc)", RED, self.stop_robot, 52)
-        ctk.CTkLabel(side, text="Settings", text_color=DIM).pack(pady=(6, 0))
+        KLabel(side, text="Settings", text_color=DIM).pack(pady=(6, 0))
         add("Read from robot", GRID, lambda: self.command("GET", key="get", timeout=1.0), 28)
         add("Upload all to robot", GRID, self.upload_all, 28)
-        add("💾 Save to robot EEPROM", ORANGE, lambda: self.command("SAVE", timeout=2.5, retries=2), 30)
+        add("▣ Save to robot EEPROM", ORANGE, lambda: self.command("SAVE", timeout=2.5, retries=2), 30)
         add("Factory defaults", GRID, self.factory_defaults, 28)
         add("Save profile (PC file)", GRID, self.save_profile, 28)
         add("Load profile (PC file)", GRID, self.load_profile, 28)
@@ -195,15 +262,15 @@ class App(ctk.CTk):
     def _build_banner(self):
         bar = ctk.CTkFrame(self, fg_color=CARD, corner_radius=12)
         bar.grid(row=0, column=1, sticky="ew", padx=8, pady=(8, 0))
-        self.state_label = ctk.CTkLabel(bar, text="OFFLINE", width=215, height=46, corner_radius=10,
+        self.state_label = KLabel(bar, text="OFFLINE", width=215, height=46, corner_radius=10,
                                         fg_color="#475569", font=("Segoe UI", 19, "bold"))
         self.state_label.pack(side="left", padx=8, pady=8)
-        self.info_label = ctk.CTkLabel(bar, text="Error: -     Cross: -     Sprays: -", font=("Segoe UI", 14, "bold"))
+        self.info_label = KLabel(bar, text="Error: -     Cross: -     Sprays: -", font=("Segoe UI", 14, "bold"))
         self.info_label.pack(side="left", padx=10)
         self.chips = {}
         for text, bit, color in (("PUMP", proto.F_PUMP, BLUE), ("FLAME", proto.F_FLAME, RED), ("CROSS", proto.F_CROSS, PINK),
                                  ("FAST", proto.F_FAST, GREEN), ("ZIG-ZAG", proto.F_OSC, ORANGE), ("ADAPTIVE", proto.F_ADAPT, PURPLE)):
-            chip = ctk.CTkLabel(bar, text=text, width=74, height=26, corner_radius=8, fg_color=GRID, text_color=DIM, font=("Segoe UI", 11, "bold"))
+            chip = KLabel(bar, text=text, width=74, height=26, corner_radius=8, fg_color=GRID, text_color=DIM, font=("Segoe UI", 11, "bold"))
             chip.pack(side="right", padx=3)
             self.chips[bit] = (chip, color)
 
@@ -232,7 +299,7 @@ class App(ctk.CTk):
         self.bar_r = Bar(body, "RIGHT", CYAN)
         self.bar_l.pack(side="left", fill="y")
         self.bar_r.pack(side="left", fill="y", padx=8)
-        self.readout = ctk.CTkLabel(body, text="", font=("Consolas", 14), justify="left", anchor="nw")
+        self.readout = KLabel(body, text="", font=("Consolas", 14), justify="left", anchor="nw")
         self.readout.pack(side="left", fill="both", expand=True, padx=10)
         c = Card(tab, "ERROR (live)  &  EVENTS", YELLOW)
         c.grid(row=1, column=1, sticky="nsew", padx=4, pady=4)
@@ -247,7 +314,7 @@ class App(ctk.CTk):
         self.pause_btn = button(top, "Pause", ORANGE, self.toggle_pause, width=90)
         self.pause_btn.pack(side="left", padx=4)
         button(top, "Clear", GRID, self.clear_graphs, width=90).pack(side="left", padx=4)
-        ctk.CTkLabel(top, text="Time window (s)").pack(side="left", padx=(16, 4))
+        KLabel(top, text="Time window (s)").pack(side="left", padx=(16, 4))
         ctk.CTkSegmentedButton(top, values=["5", "10", "20", "40"], command=self.set_window).pack(side="left")
         self.charts = [
             StripChart(tab, "Line position error", [("pos", CYAN), ("err", YELLOW)], yrange=(-2.2, 2.2), height=80),
@@ -267,7 +334,7 @@ class App(ctk.CTk):
         self._rows(left, [p.name for p in PARAMS if p.group in ("PID base gains", "Gain limits & filter", "Speed")])
         right = ctk.CTkScrollableFrame(tab, fg_color=CARD, label_text="Adaptive rules")
         right.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(right, justify="left", anchor="w", font=("Consolas", 12), text_color=CYAN, text=(
+        KLabel(right, justify="left", anchor="w", font=("Consolas", 12), text_color=CYAN, text=(
             "error = line position (-2..+2),  + = line on RIGHT\n"
             "P = Kp·e    I = Ki·∫e·dt    D = Kd·filtered(de/dt)\n"
             "left = base + (P+I+D)     right = base - (P+I+D)\n"
@@ -288,7 +355,7 @@ class App(ctk.CTk):
     def _tab_tuner(self, tab):
         c = Card(tab, "SMART TUNER  -  tests gains on the real robot and keeps the better ones", GREEN)
         c.pack(fill="x", padx=4, pady=4)
-        ctk.CTkLabel(c, justify="left", anchor="w", wraplength=1000, text=(
+        KLabel(c, justify="left", anchor="w", wraplength=1000, text=(
             "Use a closed loop track (or a very long line). Stay next to the robot. Each trial runs fixed PID, "
             "measures error, zig-zag, line loss and speed, then keeps or rejects the change. "
             "It cannot guarantee a perfect tune: check the result with real mission runs.")).pack(fill="x", padx=12)
@@ -299,17 +366,17 @@ class App(ctk.CTk):
             var = tk.BooleanVar(value=on)
             ctk.CTkCheckBox(row, text=name, variable=var, width=90).pack(side="left", padx=4)
             self.tune_vars[name] = var
-        ctk.CTkLabel(row, text="seconds/trial").pack(side="left", padx=(10, 2))
+        KLabel(row, text="seconds/trial").pack(side="left", padx=(10, 2))
         self.trial_entry = ctk.CTkEntry(row, width=50)
         self.trial_entry.insert(0, "8")
         self.trial_entry.pack(side="left")
-        ctk.CTkLabel(row, text="max trials").pack(side="left", padx=(10, 2))
+        KLabel(row, text="max trials").pack(side="left", padx=(10, 2))
         self.max_entry = ctk.CTkEntry(row, width=50)
         self.max_entry.insert(0, "24")
         self.max_entry.pack(side="left")
         button(row, "▶ Start tuning", GREEN, self.start_tuner).pack(side="left", padx=10)
         button(row, "■ Abort (keep best)", RED, self.abort_tuner).pack(side="left")
-        button(row, "🧠 Analyse", PURPLE, self.analyse, width=100).pack(side="right", padx=4)
+        button(row, "★ Analyse", PURPLE, self.analyse, width=100).pack(side="right", padx=4)
         self.cost_canvas = tk.Canvas(tab, bg=CARD, height=150, highlightthickness=0)
         self.cost_canvas.pack(fill="x", padx=4, pady=4)
         low = ctk.CTkFrame(tab, fg_color="transparent")
@@ -324,10 +391,10 @@ class App(ctk.CTk):
         tab.grid_rowconfigure(1, weight=1)
         c = Card(tab, "1. LINE SENSOR LEVEL", GREEN)
         c.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
-        ctk.CTkLabel(c, text="Put ALL five sensors on the floor (no line), then press the button.", wraplength=430).pack(padx=10)
+        KLabel(c, text="Put ALL five sensors on the floor (no line), then press the button.", wraplength=430).pack(padx=10)
         button(c, "Check floor reading", GREEN, self.check_floor).pack(pady=6)
         self._rows(c, ["line_level"])
-        self.line_result = ctk.CTkLabel(c, text="", wraplength=430, text_color=YELLOW)
+        self.line_result = KLabel(c, text="", wraplength=430, text_color=YELLOW)
         self.line_result.pack(padx=10, pady=(0, 8))
         c = Card(tab, "2. FLAME THRESHOLD from real readings", RED)
         c.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
@@ -336,7 +403,7 @@ class App(ctk.CTk):
         button(row, "Record NO FIRE (4 s)", BLUE, lambda: self.flame_record("none")).pack(side="left", padx=4)
         button(row, "Record WITH FIRE (4 s)", RED, lambda: self.flame_record("fire")).pack(side="left", padx=4)
         button(row, "Apply", GREEN, self.flame_apply, width=80).pack(side="left", padx=4)
-        self.flame_result = ctk.CTkLabel(c, text="Aim the sensor at the candle position for the fire reading.", wraplength=460, text_color=YELLOW)
+        self.flame_result = KLabel(c, text="Aim the sensor at the candle position for the fire reading.", wraplength=460, text_color=YELLOW)
         self.flame_result.pack(padx=10, pady=4)
         self._rows(c, ["fire_low", "fire_th"])
         self.flame_data = {}
@@ -356,10 +423,10 @@ class App(ctk.CTk):
         top.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=4)
         button(top, "Enter TEST mode", PINK, lambda: self.command("TEST", 1)).pack(side="left", padx=8, pady=8)
         button(top, "Leave TEST mode", GRID, lambda: self.command("TEST", 0)).pack(side="left", padx=4)
-        ctk.CTkLabel(top, text="⚠ Lift the wheels off the ground. Motors run only while a button is held.", text_color=YELLOW).pack(side="left", padx=12)
+        KLabel(top, text="(!) Lift the wheels off the ground. Motors run only while a button is held.", text_color=YELLOW).pack(side="left", padx=12)
         c = Card(tab, "MOTORS (hold to run)", BLUE)
         c.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
-        self.speed_label = ctk.CTkLabel(c, text="Test PWM: 130", font=FONT_B)
+        self.speed_label = KLabel(c, text="Test PWM: 130", font=FONT_B)
         self.speed_label.pack()
         self.test_speed = ctk.CTkSlider(c, from_=0, to=255, number_of_steps=255,
                                         command=lambda v: self.speed_label.configure(text=f"Test PWM: {int(v)}"))
@@ -376,7 +443,7 @@ class App(ctk.CTk):
         self._rows(c, ["inv_l", "inv_r", "trim_l", "trim_r"])
         c = Card(tab, "SERVO  &  PUMP", ORANGE)
         c.grid(row=1, column=1, sticky="nsew", padx=4, pady=4)
-        self.servo_label = ctk.CTkLabel(c, text="Servo: 90°", font=FONT_B)
+        self.servo_label = KLabel(c, text="Servo: 90°", font=FONT_B)
         self.servo_label.pack()
         self.servo_slider = ctk.CTkSlider(c, from_=0, to=180, number_of_steps=180, command=self.servo_to, progress_color=ORANGE)
         self.servo_slider.set(90)
@@ -386,13 +453,13 @@ class App(ctk.CTk):
         for a in (45, 90, 135):
             button(row, f"{a}°", ORANGE, lambda a=a: self.servo_to(a, True), width=80).pack(side="left", padx=4)
         button(row, "Sweep", PURPLE, self.start_sweep, width=80).pack(side="left", padx=4)
-        ctk.CTkLabel(c, text="Pump test: nozzle into a container. Max 500 ms, 3 s cool-down.", text_color=YELLOW).pack(pady=(16, 4))
+        KLabel(c, text="Pump test: nozzle into a container. Max 500 ms, 3 s cool-down.", text_color=YELLOW).pack(pady=(16, 4))
         row = ctk.CTkFrame(c, fg_color="transparent")
         row.pack()
-        button(row, "💧 Pulse 200 ms", BLUE, lambda: self.pump_test(200)).pack(side="left", padx=4)
-        button(row, "💧 Pulse 500 ms", BLUE, lambda: self.pump_test(500)).pack(side="left", padx=4)
+        button(row, "◆ Pulse 200 ms", BLUE, lambda: self.pump_test(200)).pack(side="left", padx=4)
+        button(row, "◆ Pulse 500 ms", BLUE, lambda: self.pump_test(500)).pack(side="left", padx=4)
         button(row, "Pump OFF", RED, lambda: self.command("PUMP", 0)).pack(side="left", padx=4)
-        self.test_view = ctk.CTkLabel(c, text="", font=("Consolas", 13), justify="left")
+        self.test_view = KLabel(c, text="", font=("Consolas", 13), justify="left")
         self.test_view.pack(pady=14)
 
     def _tab_settings(self, tab):
@@ -401,12 +468,12 @@ class App(ctk.CTk):
         cols = [ctk.CTkScrollableFrame(tab, fg_color=CARD) for _ in range(2)]
         for i, col in enumerate(cols):
             col.grid(row=0, column=i, sticky="nsew", padx=4, pady=4)
-        layout = (("Motors & sensors", "Speed", "Cross line", "Line recovery", "Pump & mission"),
+        layout = (("Motors & sensors", "Speed", "Cross line", "Line recovery", "Pump & mission", "STM32 options"),
                   ("PID base gains", "Gain limits & filter", "Adaptive rules", "Fire scan", "Aiming"))
         assert sorted(layout[0] + layout[1]) == sorted(GROUPS)
         for col, groups in zip(cols, layout):
             for g in groups:
-                ctk.CTkLabel(col, text=g.upper(), text_color=CYAN, font=FONT_B, anchor="w").pack(fill="x", padx=6, pady=(10, 2))
+                KLabel(col, text=g.upper(), text_color=CYAN, font=FONT_B, anchor="w").pack(fill="x", padx=6, pady=(10, 2))
                 self._rows(col, [p.name for p in PARAMS if p.group == g])
 
     def _tab_debug(self, tab):
@@ -417,13 +484,13 @@ class App(ctk.CTk):
         self.cmd_entry.bind("<Return>", lambda e: self.manual_command())
         button(row, "Send", BLUE, self.manual_command, width=70).pack(side="left")
         self.show_tele = tk.BooleanVar(value=False)
-        ctk.CTkCheckBox(row, text="show telemetry", variable=self.show_tele).pack(side="left", padx=10)
+        check_row(row, "show telemetry", self.show_tele).pack(side="left", padx=10)
         self.csv_btn = button(row, "● Record CSV", RED, self.toggle_csv)
         self.csv_btn.pack(side="right", padx=4)
         button(row, "Export last data", GRID, self.export_history).pack(side="right", padx=4)
         self.log_box = textbox(tab)
         self.log_box.pack(fill="both", expand=True, padx=4, pady=4)
-        self.diag_label = ctk.CTkLabel(tab, text="", font=("Consolas", 12), anchor="w", justify="left")
+        self.diag_label = KLabel(tab, text="", font=("Consolas", 12), anchor="w", justify="left")
         self.diag_label.pack(fill="x", padx=8)
 
     # ================= ACTIONS =================
@@ -437,9 +504,10 @@ class App(ctk.CTk):
     def refresh_ports(self):
         ports = available_ports()
         current = self.port_box.get()
-        self.port_box.configure(values=ports or [""])
+        self.port_box.configure(values=ports + [WIFI_PORT])
         if not current or (current not in ports and current.upper().startswith("COM")):
-            self.port_box.set(ports[0] if ports else "")
+            last = self.settings.get("last_port")
+            self.port_box.set(last if last in ports else (ports[0] if ports else ""))
 
     def toggle_connection(self):
         if self.conn_state != "disconnected":
@@ -449,6 +517,7 @@ class App(ctk.CTk):
         if not port:
             self.say("No serial port. Plug in the USB cable and press ⟳.", RED)
             return
+        self.settings.set(last_port=port)
         self.conn_state = "connecting"
         self.connect_btn.configure(text="CANCEL")
         self.link.connect(port)
@@ -488,15 +557,20 @@ class App(ctk.CTk):
         for row in self.rows.get(name, []):
             row.show(value)
         if send and self.link.connected:
-            self.link.set_param(name, value)
+            if self.robot_params and name not in self.robot_params:
+                self.say(f"This robot has no setting '{name}' (STM32 only).", YELLOW)
+            else:
+                self.link.set_param(name, value)
         if name == "fire_th":
             self.charts[4].ref = value
 
     def upload_all(self):
         if not self.link.connected:
             return self.say("Not connected.", RED)
+        names = self.robot_params or {p.name for p in PARAMS[:ARDUINO_COUNT]}
         for p in PARAMS:
-            self.link.set_param(p.name, self.values[p.name])
+            if p.name in names:
+                self.link.set_param(p.name, self.values[p.name])
         self.say("Uploading all settings... then press 'Save to robot EEPROM'.", GREEN)
 
     def factory_defaults(self):
@@ -834,13 +908,15 @@ class App(ctk.CTk):
             append(self.log_box, f"{ev[1]} {ev[2]}")
         elif kind == "param":
             if ev[1] in BY_NAME:
+                self.robot_params.add(ev[1])
                 if not self.link.has_queued("p:" + ev[1]):
                     self.set_value(ev[1], ev[2], send=False)
         elif kind == "params_done":
             self.say(f"Settings read from robot ({ev[1]}).", GREEN)
         elif kind == "info":
-            if ev[2] != len(PARAMS):
-                messagebox.showwarning("Version mismatch", "Firmware and GUI have different settings. Upload the FireBot_Full from this package.")
+            self.robot_params.clear()
+            if ev[2] not in (ARDUINO_COUNT, len(PARAMS)):
+                messagebox.showwarning("Version mismatch", "Firmware and GUI have different settings. Upload the firmware from this package.")
         elif kind == "ack":
             parts, code = ev[1], ev[2]
             if code:
@@ -860,6 +936,7 @@ class App(ctk.CTk):
             self.say(ev[2], color)
             self.event(ev[2])
             if ev[1] == "disconnected":
+                self.robot_params.clear()
                 self.tele = None
                 self.last_state = None
                 self.recording.clear()
@@ -895,11 +972,11 @@ class App(ctk.CTk):
             if t and self.dirty:
                 self.dirty = False
                 self._show(t)
-            if self.tabs.get() == "Graphs" and not self.paused:
+            if self.current_tab() == "Graphs" and not self.paused:
                 self.charts[4].ref = self.values["fire_th"]
                 for c in self.charts:
                     c.redraw()
-            elif self.tabs.get() == "Dashboard":
+            elif self.current_tab() == "Dashboard":
                 self.mini.redraw()
         finally:
             self.after(66, self._draw)
@@ -913,7 +990,7 @@ class App(ctk.CTk):
         for bit, (chip, color) in self.chips.items():
             on = bool(t.flags & bit)
             chip.configure(fg_color=color if on else GRID, text_color="white" if on else DIM)
-        tab = self.tabs.get()
+        tab = self.current_tab()
         fire = bool(t.flags & proto.F_FLAME)
         v = self.values
         if tab == "Dashboard":

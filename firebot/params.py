@@ -1,4 +1,6 @@
-"""Parameter descriptions. Names, defaults and limits match Config.h."""
+"""Parameter descriptions. The first ARDUINO_COUNT entries match Config.h (Arduino);
+the "STM32 options" group exists only in the STM32 firmware (firebot_config.h).
+Values shown after connecting are always the ones read from the robot."""
 from collections import namedtuple
 
 Param = namedtuple("Param", "name default lo hi step group label")
@@ -18,6 +20,7 @@ _LO = "Line recovery"
 _FS = "Fire scan"
 _AIM = "Aiming"
 _PU = "Pump & mission"
+_ST = "STM32 options"
 
 PARAMS = [
     _p(_G, "line_level", 1, 0, 1, 1, "Line detect level (ON = HIGH)"),
@@ -89,10 +92,28 @@ PARAMS = [
     _p(_PU, "max_spray", 3, 1, 10, 1, "MAX_SPRAY_ATTEMPTS"),
     _p(_PU, "start_dly", 500, 0, 5000, 100, "Start delay (ms)"),
     _p(_PU, "tele_ms", 50, 20, 1000, 10, "Telemetry period (ms)"),
+    _p(_ST, "sens_rev", 0, 0, 1, 1, "Reverse sensor order"),
+    _p(_ST, "flame_on", 1, 0, 1, 1, "Digital flame: HIGH = fire"),
+    _p(_ST, "flame_adc", 0, 0, 1, 1, "Analog flame sensor (needs ADC1)"),
+    _p(_ST, "rev_lim", 0, 0, 255, 1, "PID reverse limit for inner wheel"),
+    _p(_ST, "corner_en", 0, 0, 1, 1, "90° corner assist"),
+    _p(_ST, "corner_adv", 45, 0, 500, 5, "Corner: drive forward first (ms)"),
+    _p(_ST, "corner_spd", 150, 0, 255, 1, "Corner: pivot speed"),
+    _p(_ST, "corner_to", 1500, 200, 5000, 100, "Corner: time limit (ms)"),
+    _p(_ST, "noz_servo", 0, 0, 1, 1, "Aim nozzle with the servo only"),
+    _p(_ST, "spray_mode", 0, 0, 1, 1, "Spray until fire is out"),
+    _p(_ST, "spray_lim", 8000, 1000, 30000, 500, "Spray hard time limit (ms)"),
+    _p(_ST, "out_hits", 10, 2, 100, 1, "No-fire readings = out"),
+    _p(_ST, "resume", 0, 0, 1, 1, "Continue line after fire point"),
+    _p(_ST, "resume_ms", 300, 0, 3000, 50, "Resume: drive straight (ms)"),
+    _p(_ST, "srv_min", 500, 400, 1500, 10, "Servo pulse at 0° (µs)"),
+    _p(_ST, "srv_max", 2500, 1500, 2600, 10, "Servo pulse at 180° (µs)"),
 ]
+ARDUINO_COUNT = sum(1 for p in PARAMS if p.group != _ST)
 BY_NAME = {p.name: p for p in PARAMS}
 GROUPS = list(dict.fromkeys(p.group for p in PARAMS))
-BOOLS = {"line_level", "inv_l", "inv_r", "adapt", "fire_low", "left_hi"}
+BOOLS = {"line_level", "inv_l", "inv_r", "adapt", "fire_low", "left_hi",
+         "sens_rev", "flame_on", "flame_adc", "corner_en", "noz_servo", "spray_mode", "resume"}
 
 
 def clamp(name, value):

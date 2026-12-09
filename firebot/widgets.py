@@ -5,6 +5,8 @@ from collections import deque
 
 import customtkinter as ctk
 
+from .kwidgets import KLabel
+
 BG, CARD, GRID, TEXT, DIM = "#0b1020", "#151c33", "#2a3354", "#e8ecff", "#8b95bd"
 RED, GREEN, BLUE, YELLOW, PURPLE, CYAN, ORANGE, PINK = (
     "#ff4d6d", "#2ee59d", "#4d9fff", "#ffd23f", "#a78bfa", "#22d3ee", "#ff9f43", "#f472b6")
@@ -18,7 +20,7 @@ def canvas(parent, **kw):
 class Card(ctk.CTkFrame):
     def __init__(self, parent, title, color=BLUE, **kw):
         super().__init__(parent, fg_color=CARD, corner_radius=12, **kw)
-        ctk.CTkLabel(self, text=title, text_color=color, font=("Segoe UI", 13, "bold"),
+        KLabel(self, text=title, text_color=color, font=("Segoe UI", 13, "bold"),
                      anchor="w").pack(fill="x", padx=12, pady=(8, 2))
 
 

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+.venv-build/
+build/
+dist/
+installer_output/
+data/
+*.broken
+*.lock

@@ -1,0 +1,30 @@
+# Builds the Windows installer when you push a tag like v1.1.0 and publishes it as a GitHub Release.
+# The app's "Updates" page then offers it to every installed copy (it needs the .exe AND the .sha256).
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tag must match core/version.py
+        run: python tools/check_tag.py "${{ github.ref_name }}"
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build (tests, PyInstaller, Inno Setup)
+        run: python build_windows.py
+      - name: Publish the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            installer_output/PPI-FireBot_Setup_*.exe
+            installer_output/PPI-FireBot_Setup_*.exe.sha256
+          generate_release_notes: true
