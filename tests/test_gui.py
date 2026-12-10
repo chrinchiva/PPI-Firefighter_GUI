@@ -24,7 +24,7 @@ def _display_ok():
 
 pytestmark = pytest.mark.skipif(not _display_ok(), reason="no display (run under xvfb-run)")
 
-TABS = ["Dashboard", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing",
+TABS = ["Dashboard", "Mission", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing",
         "All Settings", "Debug & Log", "Wiring", "Updates", "Preferences"]
 
 
@@ -116,5 +116,32 @@ def test_startup_time_is_reasonable():
     try:
         app.update()
         assert time.time() - start < 15          # software display on a build machine; real PCs are much faster
+    finally:
+        app.destroy()
+
+
+def test_mission_tab_edit_send_and_status():
+    from firebot import mission_model as mm
+    from firebot import protocol as proto
+    app, _ = make_app("en")
+    try:
+        sent = []
+        app.link.send = lambda *parts, **kw: sent.append(parts) or True
+        app.link.connected = True
+        mt = app.mission
+        assert mt.steps() == mm.default_steps()
+        mt.rows[2]["on"].set(0)                       # skip step 3
+        mt.rows[0]["adv"].set("250")
+        mt.send_table()
+        msets = [p for p in sent if p[0] == "MSET"]
+        assert len(msets) == mm.MAX_STEPS and msets[0][1] == 1 and msets[2][2] == 0 and msets[0][6] == 250
+        mt.set_side(1)
+        assert ("SIDE", 1) in sent and app.values["side"] == 1
+        app._handle(("mission", proto.MissionStatus.parse(["S", "2", "3", "2", "1", "0", "0", "1", "7"])))
+        assert "RED" in mt.status.cget("text") and "count 2" in mt.status.cget("text")
+        app._handle(("mstep", [4, 1, 0, 1, 1, 0, 0, 255, 0, 0]))
+        assert mt.steps()[3].act == 1 and mt.steps()[3].alt_act == mm.ALT_NONE
+        mt.preset("Fire 1 only")
+        assert mt.m_steps == 5
     finally:
         app.destroy()

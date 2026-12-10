@@ -12,6 +12,19 @@ choose **More info -> Run anyway**. Only do this for a file you downloaded from 
 USB cable: pick the COM port, press **CONNECT**. ESP8266 bridge: pick `WIFI`. The app remembers the last port.
 The tabs (Dashboard, Graphs, PID & Adaptive, Smart Tuner, Calibration, Testing, All Settings, Debug & Log) work as in FireBot Studio.
 
+## Mission tab (competition run, BLUE / RED)
+1. Upload `firmware/FireBotMission` to the robot (see `firmware/README.md`), connect, press *Read from robot*.
+2. **SIDE**: BLUE (Team A, table as written) or RED (Team B, left/right swapped automatically). Optional switch on the robot: setting `side_sw`.
+3. The table has one row per line the robot meets (count 1, 2, 3 ...): LINE kind (CROSS = 3 sensors, BAR = all 5), ACTION
+   (GO, TURN, FIRE, WAIT, END, STOP), direction, ADV ms (0 = use `turn_adv`), WAIT ms (0 = use `refill_ms`). The grey text below
+   the table says in words what the robot will do (and mirrors it for RED).
+4. Switch a row **OFF** to skip it: the robot still counts that line but drives straight over it.
+5. *Send table* uploads it, *Save to robot EEPROM* keeps it. Presets: both fires, fire 2 only, fire 1 only. *Save file / Load file* keep tables on the PC.
+6. **JUMP** after a manual reset: choose *Start at count* (and tick *robot already on fire line* when the fire is already out), press JUMP.
+   **SKIP** while running: gives up the step the robot is waiting for.
+7. Status line: side, count, which step is next, phase, lines ignored.
+All other numbers (cross debounce, brake, turn times, water stop, end of run) are in *All Settings* -> *Cross line* and *Mission*.
+
 ## Wiring
 Shows the wiring pictures (Arduino and STM32). Zoom with + / -, **Save a copy**, **Open on GitHub** (your repository's
 `Circuit Diagram` folder), or **Open my diagrams folder**: pictures (png/jpg) you put there appear in the list.

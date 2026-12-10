@@ -1,6 +1,6 @@
 # PPI FireBot Studio
 
-Version: **1.1.0**
+Version: **1.0.0**
 
 Windows desktop app (Python, CustomTkinter) to **connect to the PPI fire-fighting robot, tune the adaptive PID,
 test sensors / motors / pump, record graphs and view the wiring diagrams** - in English and Khmer.
@@ -27,6 +27,10 @@ See `docs/USER_GUIDE.md`.
 
 Result: `installer_output\PPI-FireBot_Setup_<version>.exe` and its `.sha256` file.
 Details: `docs/BUILD_WINDOWS.md`. Publishing a new version: `docs/RELEASING.md`. What was and was not checked: `docs/VALIDATION.md`.
+
+## Robot firmware
+`firmware/FireBotMission` is the competition firmware (Uno and STM32) with the line-count mission; see `firmware/README.md`.
+`firmware/sim` is its field simulator. The *Mission* tab of the app edits it.
 
 ## Folders
 

@@ -2,10 +2,16 @@
 from dataclasses import dataclass
 
 STATES = ["WAIT_START", "FOLLOW_LINE", "RECOVER_LINE", "SCAN_FIRE", "AIM", "SPRAY",
-          "VERIFY_FIRE", "COMPLETE", "NO_FIRE_FOUND", "ERROR", "TEST"]
+          "VERIFY_FIRE", "COMPLETE", "NO_FIRE_FOUND", "ERROR", "TEST",
+          "TURN", "U_TURN", "REFILL_WAIT", "END_RUN", "PASS_CROSS", "STOPPING"]      # the last six: Mission firmware 2.x
 ERRORS = ["NONE", "LINE_LOST", "CROSS_STUCK", "AIM_TIMEOUT", "FIRE_NOT_OUT", "PC_LINK_LOST"]
 ACKS = ["OK", "unknown command", "bad value", "not allowed in this state",
         "pump cool-down, wait 3 s", "disabled in firmware"]
+# what the Mission firmware does right now (frame "S"): index = phase number in firmware/fb_core.h
+MISSION_PHASES = ["WAIT", "START DELAY", "FOLLOW LINE", "ADVANCE", "BRAKE", "TURN", "TURN (find line)", "U-TURN",
+                  "U-TURN (find line)", "FLAME CHECK", "SPRAY", "VERIFY", "WATER STOP", "RUN TO END", "ROLL ON",
+                  "RECOVER LINE", "DONE", "ERROR", "TEST"]
+LAST_EVENT = ["-", "CROSS", "BAR"]
 F_ADAPT, F_OSC, F_FAST, F_CROSS, F_PUMP, F_FLAME, F_TUNE, F_REMOTE = (1 << i for i in range(8))
 
 
@@ -32,6 +38,32 @@ def decode(line: str):
     except ValueError:
         return None
     return payload.split(",")
+
+
+@dataclass
+class MissionStatus:
+    """Frame $S,phase,step,count,side,fire_done,ignored,lastev,m_steps*  (about 5 per second)."""
+    phase: int
+    step: int          # number of the step waiting for the next line (1-based)
+    count: int         # lines counted so far
+    side: int          # 0 BLUE, 1 RED
+    fire_done: int
+    ignored: int       # lines that did not match the step (wrong kind)
+    lastev: int
+    m_steps: int
+
+    @classmethod
+    def parse(cls, fields):
+        if len(fields) != 9:
+            return None
+        try:
+            return cls(*[int(v) for v in fields[1:]])
+        except ValueError:
+            return None
+
+    @property
+    def phase_name(self):
+        return MISSION_PHASES[self.phase] if 0 <= self.phase < len(MISSION_PHASES) else str(self.phase)
 
 
 @dataclass

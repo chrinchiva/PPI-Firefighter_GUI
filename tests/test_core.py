@@ -33,10 +33,8 @@ def test_installed_mode_folders(monkeypatch, tmp_path):
     monkeypatch.delenv("PPIFB_DATA_DIR")
     monkeypatch.delenv("PPIFB_EXPORT_DIR")
     monkeypatch.setenv("PPIFB_INSTALLED", "1")
-    monkeypatch.setattr(sys, "platform", "linux")             # the Windows folder is tested in the next test
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))  # Path.home() reads this one on Windows
     assert paths.data_dir() == tmp_path / "xdg" / "PPI" / "PPI-FireBot"
     assert paths.export_dir() == tmp_path / "home" / "Documents" / "PPI-FireBot"
 

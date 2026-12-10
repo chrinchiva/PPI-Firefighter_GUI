@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title PPI-FireBot 1.1.0 - Run tests
+title PPI-FireBot 1.0.0 - Run tests
 cd /d "%~dp0"
 set "PY="
 where py >nul 2>nul && set "PY=py -3"

@@ -2,7 +2,7 @@
 ; The version below is kept in step with core/version.py by tools/set_version.py (a test checks it).
 #define MyAppName "PPI FireBot Studio"
 #define MyAppShort "PPI-FireBot"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.0.0"
 #define MyAppPublisher "PPI"
 #define MyAppExeName "PPI-FireBot.exe"
 #define MyAppURL "https://github.com/chrinchiva/PPI-Firefighter_GUI"

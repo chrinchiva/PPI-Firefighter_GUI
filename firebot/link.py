@@ -178,6 +178,15 @@ class RobotLink:
                             self._emit("status", "connected", f"{fields[1]} firmware {fields[2]}")
                             self._emit("info", fields[2], int(fields[3]))
                         self.send("GET", key="get", timeout=1.0)    # also after a robot reset
+                        self.send("MGET", key="mget", timeout=1.0)  # the mission table
+                    elif kind == "S":
+                        status = proto.MissionStatus.parse(fields)
+                        if status:
+                            self._emit("mission", status)
+                    elif kind == "M":
+                        self._emit("mstep", [int(v) for v in fields[1:]])
+                    elif kind == "ME":
+                        self._emit("msteps_done", int(fields[1]))
                     elif kind == "P":
                         self._emit("param", fields[2], float(fields[3]))
                     elif kind == "E":

@@ -1,0 +1,23 @@
+// Hardware layer. Everything the robot logic needs from the outside world is listed here.
+// fb_hal_arduino.cpp implements it for Uno/Nano and STM32 (Arduino core); firmware/sim implements it for the PC simulator.
+#pragma once
+#include <stdint.h>
+
+uint32_t hal_millis(void);
+uint32_t hal_micros(void);
+uint8_t  hal_read_sensors(void);              // bit0 = S1 (left) ... bit4 = S5 (right); 1 = pin reads HIGH
+bool     hal_flame_digital(void);             // true = flame pin reads HIGH
+uint16_t hal_flame_analog(void);              // 0..1023 (0 when no analog flame sensor is wired)
+void     hal_motor(int16_t left, int16_t right);   // -255..255, forward = positive; polarity/trim already applied
+void     hal_pump(bool on);
+bool     hal_button_start(void);              // true while the START button is held
+int8_t   hal_side_switch(void);               // -1 = no switch fitted, 0 = BLUE, 1 = RED
+void     hal_led(bool on);
+
+void     hal_store_read(uint16_t addr, void* dst, uint16_t n);     // non-volatile memory (EEPROM / flash emulation)
+void     hal_store_write(uint16_t addr, const void* src, uint16_t n);
+void     hal_store_commit(void);
+
+int      hal_serial_read(void);               // -1 when nothing is waiting
+uint16_t hal_serial_free(void);               // bytes that can be written now without waiting
+void     hal_serial_write(const uint8_t* data, uint16_t n);

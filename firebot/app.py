@@ -22,10 +22,12 @@ from .params import ARDUINO_COUNT, BOOLS, BY_NAME, GROUPS, PARAMS, clamp, fmt
 from .tuner import SmartTuner, advice, metrics
 from .widgets import (BG, BLUE, CARD, CYAN, DIM, GREEN, GRID, ORANGE, PINK, PURPLE, RED, TEXT, YELLOW,
                       Bar, Card, FlameRadar, SensorView, StripChart)
+from .mission_tab import MissionTab
 from .ui import FONT_B, append, button, check_row, replace, textbox
 
 STATE_COLORS = ["#475569", "#059669", "#d97706", "#7c3aed", "#9333ea", "#2563eb",
-                "#0891b2", "#16a34a", "#ca8a04", "#dc2626", "#db2777"]
+                "#0891b2", "#16a34a", "#ca8a04", "#dc2626", "#db2777",
+                "#0ea5e9", "#a855f7", "#0d9488", "#65a30d", "#64748b", "#ea580c"]
 
 
 class ParamRow(ctk.CTkFrame):
@@ -117,7 +119,7 @@ class App(ctk.CTk):
         self.tabs = ctk.CTkTabview(self, fg_color=BG, segmented_button_selected_color=BLUE,
                                    segmented_button_fg_color=CARD, command=self._on_tab)
         self.tabs.grid(row=1, column=1, sticky="nsew", padx=8)
-        names = ["Dashboard", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing", "All Settings", "Debug & Log"]
+        names = ["Dashboard", "Mission", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing", "All Settings", "Debug & Log"]
         extra = ["Wiring", "Updates", "Preferences"]          # built when first opened
         self._tab_keys = {tr(n): n for n in names + extra}
         self._lazy = {"Wiring": pages.build_wiring, "Updates": pages.build_updates, "Preferences": pages.build_prefs}
@@ -125,6 +127,7 @@ class App(ctk.CTk):
             self.tabs.add(tr(n))
         self._khmer_tab_buttons()
         self._tab_dashboard(self.tabs.tab(tr("Dashboard")))
+        self.mission = MissionTab(self, self.tabs.tab(tr("Mission")))
         self._tab_graphs(self.tabs.tab(tr("Graphs")))
         self._tab_pid(self.tabs.tab(tr("PID & Adaptive")))
         self._tab_tuner(self.tabs.tab(tr("Smart Tuner")))
@@ -469,7 +472,7 @@ class App(ctk.CTk):
         for i, col in enumerate(cols):
             col.grid(row=0, column=i, sticky="nsew", padx=4, pady=4)
         layout = (("Motors & sensors", "Speed", "Cross line", "Line recovery", "Pump & mission", "STM32 options"),
-                  ("PID base gains", "Gain limits & filter", "Adaptive rules", "Fire scan", "Aiming"))
+                  ("PID base gains", "Gain limits & filter", "Adaptive rules", "Fire scan", "Aiming", "Mission"))
         assert sorted(layout[0] + layout[1]) == sorted(GROUPS)
         for col, groups in zip(cols, layout):
             for g in groups:
@@ -913,6 +916,12 @@ class App(ctk.CTk):
                     self.set_value(ev[1], ev[2], send=False)
         elif kind == "params_done":
             self.say(f"Settings read from robot ({ev[1]}).", GREEN)
+            self.mission.on_params()
+        elif kind == "mission":
+            self.mission.on_status(ev[1])
+            self.last_mission = ev[1]
+        elif kind == "mstep":
+            self.mission.on_step(ev[1])
         elif kind == "info":
             self.robot_params.clear()
             if ev[2] not in (ARDUINO_COUNT, len(PARAMS)):
@@ -945,6 +954,7 @@ class App(ctk.CTk):
                 if self.tuner and self.tuner.active:
                     self.tuner.active = False
                     append(self.tune_log, "Connection lost - tuning cancelled (the robot stops by itself).")
+                self.last_mission = None
                 self.state_label.configure(text="OFFLINE", fg_color="#475569")
 
     def _periodic(self):
@@ -983,8 +993,13 @@ class App(ctk.CTk):
 
     def _show(self, t):
         self.state_label.configure(text=t.state_name, fg_color=STATE_COLORS[t.state])
-        target = int(self.values["target"])
-        goal = "tune run" if t.flags & proto.F_TUNE else f"target {target}"
+        ms = getattr(self, "last_mission", None)
+        if t.flags & proto.F_TUNE:
+            goal = "tune run"
+        elif ms is not None:
+            goal = f"{'RED' if ms.side else 'BLUE'}, step {ms.step}/{ms.m_steps}"
+        else:
+            goal = f"target {int(self.values['target'])}"
         self.info_label.configure(text=f"Error: {t.error_name}     Cross: {t.cross} ({goal})     Sprays: {t.spray}",
                                   text_color=RED if t.error else TEXT)
         for bit, (chip, color) in self.chips.items():

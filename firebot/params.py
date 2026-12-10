@@ -21,6 +21,7 @@ _FS = "Fire scan"
 _AIM = "Aiming"
 _PU = "Pump & mission"
 _ST = "STM32 options"
+_MS = "Mission"
 
 PARAMS = [
     _p(_G, "line_level", 1, 0, 1, 1, "Line detect level (ON = HIGH)"),
@@ -57,14 +58,17 @@ PARAMS = [
     _p(_AD, "kp_rate", 40, 1, 300, 1, "Max Kp change /s"),
     _p(_AD, "ki_rate", 8, 0.5, 100, 0.5, "Max Ki change /s"),
     _p(_AD, "kd_rate", 8, 0.5, 100, 0.5, "Max Kd change /s"),
-    _p(_CR, "cross_min", 4, 3, 5, 1, "Sensors that mean cross"),
+    _p(_CR, "cross_min", 0, 0, 5, 1, "Sensors that mean CROSS line (0 = automatic from pitch and line width)"),
+    _p(_CR, "cross_edge", 1, 0, 1, 1, "Cross needs an OUTER sensor (S1 or S5)"),
+    _p(_CR, "curve_ms", 250, 0, 2000, 10, "Curve guard: line off-centre this long = curve (ms, 0=off)"),
+    _p(_CR, "curve_pos", 0.45, 0.2, 1.5, 0.05, "Curve guard: off-centre position limit"),
     _p(_CR, "cross_on", 3, 1, 50, 1, "Confirm cycles (x5 ms)"),
     _p(_CR, "cross_off", 4, 1, 50, 1, "Release cycles (x5 ms)"),
     _p(_CR, "cross_lock", 200, 0, 2000, 10, "Lock-out after cross (ms)"),
     _p(_CR, "cross_spd", 100, 0, 255, 1, "Straight speed on cross"),
     _p(_CR, "cross_to", 1500, 200, 10000, 100, "Stuck-on-cross timeout (ms)"),
-    _p(_CR, "cross_adv", 0, 0, 1000, 10, "Drive past target cross (ms)"),
-    _p(_CR, "target", 3, 0, 50, 1, "TARGET_CROSSING (0 = never)"),
+    _p(_CR, "cross_adv", 0, 0, 1000, 10, "(old firmware only) Drive past target cross"),
+    _p(_CR, "target", 0, 0, 50, 1, "(old firmware only) TARGET_CROSSING"),
     _p(_LO, "lost_cyc", 8, 1, 100, 1, "Lost confirm cycles"),
     _p(_LO, "gap_ms", 100, 0, 1000, 10, "Straight over gap (ms)"),
     _p(_LO, "rec_spd", 100, 0, 255, 1, "Search spin speed"),
@@ -101,19 +105,42 @@ PARAMS = [
     _p(_ST, "corner_spd", 150, 0, 255, 1, "Corner: pivot speed"),
     _p(_ST, "corner_to", 1500, 200, 5000, 100, "Corner: time limit (ms)"),
     _p(_ST, "noz_servo", 0, 0, 1, 1, "Aim nozzle with the servo only"),
-    _p(_ST, "spray_mode", 0, 0, 1, 1, "Spray until fire is out"),
+    _p(_ST, "spray_mode", 1, 0, 1, 1, "Spray until fire is out"),
     _p(_ST, "spray_lim", 8000, 1000, 30000, 500, "Spray hard time limit (ms)"),
     _p(_ST, "out_hits", 10, 2, 100, 1, "No-fire readings = out"),
     _p(_ST, "resume", 0, 0, 1, 1, "Continue line after fire point"),
     _p(_ST, "resume_ms", 300, 0, 3000, 50, "Resume: drive straight (ms)"),
     _p(_ST, "srv_min", 500, 400, 1500, 10, "Servo pulse at 0° (µs)"),
     _p(_ST, "srv_max", 2500, 1500, 2600, 10, "Servo pulse at 180° (µs)"),
+    _p(_MS, "side", 0, 0, 1, 1, "Side: 0 = BLUE (Team A), 1 = RED (Team B, mirror)"),
+    _p(_MS, "side_sw", 0, 0, 1, 1, "Use the side switch on the robot (if fitted)"),
+    _p(_MS, "start_step", 1, 1, 12, 1, "Start at step (count) number"),
+    _p(_MS, "start_fd", 0, 0, 1, 1, "Start with fire already OUT"),
+    _p(_MS, "m_steps", 7, 1, 12, 1, "Number of steps in the mission table"),
+    _p(_MS, "fire_skip", 0, 0, 1, 1, "After a fire is out use the 'ALT' column"),
+    _p(_MS, "start_blank", 600, 0, 5000, 50, "Ignore cross lines after start (ms)"),
+    _p(_MS, "stop_min", 5, 3, 5, 1, "Sensors that mean STOP bar (5)"),
+    _p(_MS, "turn_adv", 200, 0, 1000, 10, "Drive forward before a turn (ms)"),
+    _p(_MS, "turn_spd", 150, 50, 255, 1, "Turn / U-turn speed PWM"),
+    _p(_MS, "turn_min", 90, 0, 1000, 10, "Turn: spin at least (ms)"),
+    _p(_MS, "uturn_min", 380, 100, 2000, 10, "U-turn: spin at least (ms)"),
+    _p(_MS, "turn_to", 2500, 500, 8000, 100, "Turn / U-turn time limit (ms)"),
+    _p(_MS, "brake_ms", 60, 0, 500, 10, "Brake time at a stop (ms)"),
+    _p(_MS, "brake_pwm", 120, 0, 255, 5, "Brake strength PWM"),
+    _p(_MS, "stop_adv", 0, 0, 500, 10, "Roll on after the stop bar (ms)"),
+    _p(_MS, "look_ms", 300, 0, 3000, 50, "Wait before looking for flame (ms)"),
+    _p(_MS, "refill_ms", 3200, 500, 10000, 100, "Water tank stop time (ms)"),
+    _p(_MS, "end_lost", 60, 50, 1000, 10, "Line gone for (ms) = end of line"),
+    _p(_MS, "end_roll", 0, 0, 1000, 10, "Roll on after the line ends (ms)"),
+    _p(_G, "pitch", 20, 8, 30, 0.5, "Line sensor pitch: centre to centre (mm)"),
+    _p(_G, "line_w", 38, 20, 60, 1, "Black line width on the field (mm)"),
 ]
-ARDUINO_COUNT = sum(1 for p in PARAMS if p.group != _ST)
+ARDUINO_COUNT = next(i for i, p in enumerate(PARAMS) if p.group == _ST)   # settings of the old Arduino firmware
 BY_NAME = {p.name: p for p in PARAMS}
 GROUPS = list(dict.fromkeys(p.group for p in PARAMS))
 BOOLS = {"line_level", "inv_l", "inv_r", "adapt", "fire_low", "left_hi",
-         "sens_rev", "flame_on", "flame_adc", "corner_en", "noz_servo", "spray_mode", "resume"}
+         "sens_rev", "flame_on", "flame_adc", "corner_en", "noz_servo", "spray_mode", "resume",
+         "side", "side_sw", "start_fd", "fire_skip", "cross_edge"}
 
 
 def clamp(name, value):

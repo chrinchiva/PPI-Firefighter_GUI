@@ -1,0 +1,46 @@
+# FireBotMission firmware (Arduino Uno / Nano and STM32)
+
+One program for the firefighter robot that counts the lines of the Rev B field and does the right thing at every count,
+on the BLUE side (Team A) or the RED side (Team B, mirror image). Everything you may want to change is a **setting** or a
+row of the **mission table**, editable from the PC app (tab *Mission* and *All Settings*), no re-upload needed.
+
+## Upload
+1. Arduino IDE: open `FireBotMission/FireBotMission.ino`, board *Arduino Uno* (or *Nano*) -> Upload.
+   STM32: install "STM32duino", board *Generic STM32F4* (or your board) -> Upload.
+2. Pins are in `fb_config.h` (same as the wiring diagrams in the app). Change them there only if you rewired.
+   Serial link to the PC: Uno = USB (`Serial`); STM32 = `Serial2` (the Wi-Fi/Bluetooth bridge), change `FB_SERIAL` for the USB cable.
+3. Start the PC app, connect, press **Read from robot**. Press **Save to robot EEPROM** to keep your changes after power off.
+
+## The competition rule (from the mission text)
+| Count | What the robot meets | Action (BLUE) |
+|---|---|---|
+| 1 | CROSS at J, going out | go straight |
+| 2 | STOP BAR at fire 2 | stop, spray only if flame is seen until it is out, U-turn to find the line |
+| 3 | CROSS at J, coming back | turn (toward the T line) |
+| 4 | CROSS at the T-junction | go straight |
+| 5 | STOP BAR at fire 1 | stop, spray, U-turn |
+| 6 | CROSS at the T-junction, coming back | turn onto the south line |
+| 7 | STOP BAR at the water tank | stop 3 s, then straight on until the line is gone, stop in the Safe Zone |
+
+CROSS = at least `cross_min` sensors black including an outer one. `cross_min = 0` (default) works it out: a plain line lights `ceil(line_w x 1.05 / pitch)` sensors at most, a CROSS needs one more (pitch 20 mm -> 3, pitch 15.24 mm -> 4). STOP BAR = `stop_min` (5) sensors black.
+On the RED side every LEFT/RIGHT is swapped automatically, so you keep ONE table.
+
+STM32CubeIDE (HAL, Blue Pill): see `STM32CubeIDE/README.md` (drop-in for your `FireBot_Init/Task` project, same core).
+
+## Things you will tune on the real robot
+- `turn_adv` (ms): drive forward before a turn, about the distance axle -> sensor bar. Wrong value = turn starts early/late.
+- `uturn_min`, `turn_min` (ms): minimum pivot time so the robot does not stop on the old line.
+- `end_lost` / `end_roll` (ms): how far it runs after the line ends in the Safe Zone.
+- `brake_ms`, `brake_pwm`: how hard it stops on a STOP BAR ("stop fast, not late").
+- `kp`, `kd`, speeds: use the Smart Tuner.
+- Sensor spacing: type your real sensor `pitch` (mm, centre to centre) and the `line_w` of the black tape (38 mm on Rev B) in Settings. Leave `cross_min = 0`. When a plain line can light 3 sensors (pitch below about 20 mm) the curve guard switches itself off. Smaller pitch also needs `turn_adv` of about 180 ms or more.
+
+## Fix things during the match
+- Robot was put back by the referee: choose the count in *Start at count* and press **JUMP**, or set `start_step` and press the robot button.
+- A line that must be ignored this time: switch its row OFF (it is still counted, the robot drives straight), or press **SKIP**.
+- Only one fire is lit: pick the preset *Fire 2 only* / *Fire 1 only*, press **Send table**.
+
+## Checking without a robot
+`firmware/sim/build.sh` builds a PC simulator that runs this exact firmware code on a model of the Rev B field
+(differential drive, 5 sensors, LED fires, pump). `./sim --tests` = 44 scenarios (both sides, both fires, speeds, noise, start errors,
+edited tables, jumps); `./sim --sweep 200 7` = random robots. This proves the logic, **not** your motors or sensors.

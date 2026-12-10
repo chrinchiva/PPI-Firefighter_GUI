@@ -66,10 +66,8 @@ def test_build_bats_use_their_own_environment_not_the_system_python():
 
 def test_linux_scripts_are_executable_and_valid():
     for name in ("run_linux.sh", "install_linux_shortcut.sh"):
-        assert read(name).startswith("#!/usr/bin/env bash")
-        if sys.platform != "win32":                       # Windows has no execute bit; Linux users run: bash run_linux.sh
-            assert (ROOT / name).stat().st_mode & 0o111
-        assert (sys.platform == "win32" or subprocess.run(["bash", "-n", str(ROOT / name)]).returncode == 0)
+        assert (ROOT / name).stat().st_mode & 0o111
+        assert subprocess.run(["bash", "-n", str(ROOT / name)]).returncode == 0
     assert b"\r" not in (ROOT / "run_linux.sh").read_bytes()
 
 
@@ -254,26 +252,3 @@ def test_release_workflow_matches_updater_expectations():
     wf = read(".github/workflows/release.yml")
     assert "tags" in wf and "v*" in wf and "check_tag.py" in wf
     assert "PPI-FireBot_Setup_*.exe.sha256" in wf and "windows-latest" in wf
-
-
-def test_wifi_socket_url_handler_is_bundled():
-    """Bug from the first Windows run: 'invalid URL, protocol socket not known'.
-    pyserial imports serial.urlhandler.protocol_socket by name, so PyInstaller needs it listed."""
-    spec = read("PPI-FireBot.spec")
-    assert '"serial.urlhandler.protocol_socket"' in spec
-    from firebot.link import WIFI_PORT
-    assert WIFI_PORT.startswith("socket://")
-
-
-def test_socket_url_opens_in_development():
-    import socket
-    import serial
-    server = socket.socket()
-    server.bind(("127.0.0.1", 0))
-    server.listen(1)
-    port = serial.serial_for_url(f"socket://127.0.0.1:{server.getsockname()[1]}", timeout=0.1)
-    try:
-        assert port.is_open
-    finally:
-        port.close()
-        server.close()

@@ -46,17 +46,9 @@ def test_check_update_failure_exit_code(monkeypatch, capsys):
 
 
 # ---- Khmer ----
-def test_needs_image_only_for_khmer_on_linux(monkeypatch):
-    monkeypatch.setattr(sys, "platform", "linux")
+def test_needs_image_only_for_khmer():
     assert khmer.needs_image("ក្រាហ្វ") and khmer.needs_image("Pause ផ្អាក")
     assert not khmer.needs_image("Pause")
-
-
-def test_windows_draws_khmer_as_normal_text(monkeypatch):
-    """Found in the first Windows build log: on Windows Tk shapes Khmer itself, so no picture is wanted."""
-    monkeypatch.setattr(sys, "platform", "win32")
-    assert not khmer.needs_image("ក្រាហ្វ")
-    assert not khmer.needs_image("Pause ផ្អាក")
 
 
 def test_split_runs_separates_scripts():

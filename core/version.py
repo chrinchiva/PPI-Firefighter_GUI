@@ -4,7 +4,7 @@ tools/set_version.py rewrites the copies in build_windows.py, installer/PPI-Fire
 the .bat titles and README.md. tests/test_packaging.py fails if any copy differs.
 """
 
-VERSION = "1.1.0"
+VERSION = "1.0.0"
 
 APP_NAME = "PPI FireBot Studio"
 SHORT_NAME = "PPI-FireBot"

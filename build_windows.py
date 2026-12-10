@@ -17,7 +17,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-APP_VERSION = "1.1.0"          # must equal core/version.py - tools/set_version.py changes both, a test checks it
+APP_VERSION = "1.0.0"          # must equal core/version.py - tools/set_version.py changes both, a test checks it
 APP_NAME = "PPI FireBot Studio"
 SHORT_NAME = "PPI-FireBot"
 COMPANY = "PPI"
