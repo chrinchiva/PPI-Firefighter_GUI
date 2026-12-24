@@ -1,6 +1,6 @@
 # PPI FireBot Studio
 
-Version: **1.0.0**
+Version: **1.2.0**
 
 Windows desktop app (Python, CustomTkinter) to **connect to the PPI fire-fighting robot, tune the adaptive PID,
 test sensors / motors / pump, record graphs and view the wiring diagrams** - in English and Khmer.

@@ -1,4 +1,4 @@
-# PPI FireBot Studio - user guide (version 1.0.0)
+# PPI FireBot Studio - user guide (version 1.2.0)
 
 ## Install
 1. On the GitHub page of the project open **Releases** and download `PPI-FireBot_Setup_<version>.exe`.
