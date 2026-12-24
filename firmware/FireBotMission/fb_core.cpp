@@ -78,24 +78,33 @@ inline bool reached(uint32_t t) { return (int32_t)(now - t) >= 0; }
 // line (at most 2 sensors) and gentle curves are never mistaken for a crossing.
 // How many sensors a plain line can cover at most (line width / sensor pitch), so a crossing needs one more.
 // cross_min = 0 works this out from `pitch` and `line_w` (20 mm pitch -> 3 sensors, 15 mm pitch -> 4).
+// ---- 5 or 8 line sensors: everything below works the same way for both ----------------------------
+// The position is always -2..+2 (8 sensors are scaled to it), so the PID gains do not change.
+// Sensor counts written for 5 sensors (stop_min, cross_min) are scaled to 8: 5 -> 8, 4 -> 6, 3 -> 5.
+uint8_t nsens() { return (PV(n_sens) > 6.5f && hal_sensor_count() >= 8) ? 8 : 5; }
+uint8_t full_mask() { return (uint8_t)((1u << nsens()) - 1u); }
+uint8_t outer_mask() { return (uint8_t)(1u | (1u << (nsens() - 1))); }
+uint8_t centre_mask() { return nsens() == 5 ? 0x04 : 0x18; }
+uint8_t scale_cnt(uint8_t c5) { return nsens() == 5 ? c5 : (uint8_t)((c5 * 8u + 2u) / 5u); }
+
 uint8_t plain_max() {
   float p = PV(pitch) < 1 ? 1 : PV(pitch);
   float r = PV(line_w) * 1.05f / p;      // +5 %: a tilted line looks a little wider
   uint8_t m = (uint8_t)r;
   if (r > (float)m) m++;                 // round up: a line 1.9 pitches wide lights 2 sensors, not 3
   if (m < 1) m = 1;
-  return m > 4 ? 4 : m;
+  return m > nsens() - 1 ? (uint8_t)(nsens() - 1) : m;
 }
 uint8_t cross_need() {
   uint8_t m = (uint8_t)PV(cross_min);
-  return m ? m : (uint8_t)(plain_max() + 1);
+  return m ? scale_cnt(m) : (uint8_t)(plain_max() + 1);
 }
 bool is_cross(uint8_t n) {
   if (n < cross_need()) return false;
-  return PV(cross_edge) < 0.5f || (L.mask & 0x11) != 0;
+  return PV(cross_edge) < 0.5f || (L.mask & outer_mask()) != 0;
 }
 
-uint8_t popcount5(uint8_t m) { uint8_t n = 0; for (uint8_t i = 0; i < 5; i++) n += (m >> i) & 1; return n; }
+uint8_t popcount8(uint8_t m) { uint8_t n = 0; for (uint8_t i = 0; i < 8; i++) n += (m >> i) & 1; return n; }
 
 // ---------------------------------------------------------------------------------------------------
 void drive(float l, float r) { out_l = clampf(l, -255, 255); out_r = clampf(r, -255, 255); }
@@ -240,7 +249,7 @@ void on_event(uint8_t kind) {          // kind: 0 cross, 1 bar
 // ---------------------------------------------------------------------------------------------------
 void detect_events() {
   uint8_t n = n_black;
-  uint8_t smin = (uint8_t)PV(stop_min);
+  uint8_t smin = scale_cnt((uint8_t)PV(stop_min));
   if (is_cross(n)) { if (D.on_cnt < 250) D.on_cnt++; D.off_cnt = 0; } else { if (D.off_cnt < 250) D.off_cnt++; D.on_cnt = 0; }
   if (n >= smin) { if (D.bar_cnt < 250) D.bar_cnt++; } else D.bar_cnt = 0;
   if (!D.active && D.on_cnt >= (uint8_t)PV(cross_on) && reached(D.lock_until)) {
@@ -299,7 +308,7 @@ void phase_recover() {
 
 void phase_turn(bool u) {
   uint32_t el = now - R.t;
-  bool centre = (L.mask >> 2) & 1;
+  bool centre = (L.mask & centre_mask()) != 0;
   if (timed_out(R.t, (uint32_t)PV(turn_to))) { fail(E_LINE_LOST); return; }
   spin(R.dir, PV(turn_spd));
   // a reading must last 3 ticks (15 ms) to count, so one flickering sensor reading cannot end a turn early
@@ -309,7 +318,8 @@ void phase_turn(bool u) {
     if (R.seen && el >= (uint32_t)(u ? PV(uturn_min) : PV(turn_min))) { set_phase(u ? PH_UTURN_IN : PH_TURN_IN); R.ok_cnt = 0; }
     return;
   }
-  if (centre && n_black <= 2 && fabsf(L.pos) <= 0.6f) { if (R.ok_cnt < 250) R.ok_cnt++; } else R.ok_cnt = 0;
+  uint8_t plain = nsens() == 5 ? 2 : (plain_max() > 2 ? plain_max() : 2);   // a plain line under the bar
+  if (centre && n_black <= plain && fabsf(L.pos) <= 0.6f) { if (R.ok_cnt < 250) R.ok_cnt++; } else R.ok_cnt = 0;
   if (R.ok_cnt >= 3) { halt(); follow_again(); }
 }
 
@@ -440,6 +450,7 @@ const char* param_name(int idx, char* buf) {
 bool set_param(int idx, float v) {
   if (idx < 0 || idx >= FB_PARAM_COUNT || v != v) return false;
   P[idx] = clampf(v, fb_rd_float(&FB_PARAM_LO[idx]), fb_rd_float(&FB_PARAM_HI[idx]));
+  if (idx == P_n_sens) P[idx] = (P[idx] > 6.5f && hal_sensor_count() >= 8) ? 8.0f : 5.0f;
   return true;
 }
 
@@ -654,18 +665,19 @@ uint8_t state_number() {
 // ---- the 5 ms tick --------------------------------------------------------------------------------
 void tick() {
   now = hal_millis();
-  uint8_t raw = hal_read_sensors() & 0x1F;
-  if (PV(line_level) < 0.5f) raw ^= 0x1F;
+  const uint8_t ns = nsens(), full = full_mask();
+  uint8_t raw = hal_read_sensors() & full;
+  if (PV(line_level) < 0.5f) raw ^= full;
   if (PV(sens_rev) > 0.5f) {
-    uint8_t r = 0; for (uint8_t i = 0; i < 5; i++) if (raw >> i & 1) r |= 1 << (4 - i);
+    uint8_t r = 0; for (uint8_t i = 0; i < ns; i++) if ((raw >> i) & 1) r |= (uint8_t)(1u << (ns - 1 - i));
     raw = r;
   }
   L.mask = raw;
-  n_black = popcount5(raw);
-  if (n_black > 0) {
-    int s = 0;
-    for (uint8_t i = 0; i < 5; i++) if (raw >> i & 1) s += (int)i - 2;
-    L.pos = (float)s / (float)n_black;
+  n_black = popcount8(raw);
+  if (n_black > 0) {                     // -2..+2 for 5 AND for 8 sensors (8: weights -3.5..+3.5 scaled by 4/7)
+    int s = 0;                           // in half steps: 2*i - (ns-1)
+    for (uint8_t i = 0; i < ns; i++) if ((raw >> i) & 1) s += 2 * (int)i - (int)(ns - 1);
+    L.pos = (float)s * 2.0f / ((float)n_black * (float)(ns - 1));
   }
   L.err = L.pos;
   // curve guard: in a curve the line stays off-centre on ONE side (|pos| >= curve_pos) for a long time; a crossing is never mistaken then

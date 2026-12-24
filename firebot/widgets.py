@@ -99,20 +99,23 @@ class SensorView(tk.Canvas):
         super().__init__(parent, bg=CARD, highlightthickness=0, height=135, width=420)
         self.last = None
 
-    def show(self, mask, pos, seen_any):
+    def show(self, mask, pos, seen_any, count=5):
+        """count = number of line sensors (5 or 8). pos is always -2..+2 (the firmware scales 8 sensors to it)."""
         w = max(self.winfo_width(), 200)
-        key = (mask, round(pos, 2), seen_any, w)
+        key = (mask, round(pos, 2), seen_any, w, count)
         if key == self.last:
             return
         self.last = key
         self.delete("all")
-        gap = w / 5
-        for i in range(5):
+        gap = w / count
+        r = min(26, gap * 0.42)
+        for i in range(count):
             x = gap * (i + 0.5)
             on = mask >> i & 1
-            self.create_oval(x - 26, 8, x + 26, 60, fill=GREEN if on else "#242d4d", outline=CYAN, width=2)
-            self.create_text(x, 34, text=f"S{i + 1}", fill=BG if on else DIM, font=("Segoe UI", 13, "bold"))
-        a, b = gap * 0.5, gap * 4.5
+            self.create_oval(x - r, 34 - r, x + r, 34 + r, fill=GREEN if on else "#242d4d", outline=CYAN, width=2)
+            self.create_text(x, 34, text=f"S{i + 1}", fill=BG if on else DIM,
+                             font=("Segoe UI", 13 if count <= 5 else 11, "bold"))
+        a, b = gap * 0.5, gap * (count - 0.5)
         self.create_line(a, 95, b, 95, fill=GRID, width=8, capstyle="round")
         for k in range(-2, 3):
             x = a + (k + 2) / 4 * (b - a)

@@ -58,8 +58,8 @@ PARAMS = [
     _p(_AD, "kp_rate", 40, 1, 300, 1, "Max Kp change /s"),
     _p(_AD, "ki_rate", 8, 0.5, 100, 0.5, "Max Ki change /s"),
     _p(_AD, "kd_rate", 8, 0.5, 100, 0.5, "Max Kd change /s"),
-    _p(_CR, "cross_min", 0, 0, 5, 1, "Sensors that mean CROSS line (0 = automatic from pitch and line width)"),
-    _p(_CR, "cross_edge", 1, 0, 1, 1, "Cross needs an OUTER sensor (S1 or S5)"),
+    _p(_CR, "cross_min", 0, 0, 5, 1, "Sensors that mean CROSS line (0 = automatic from pitch and line width; counted for 5, scaled for 8 sensors)"),
+    _p(_CR, "cross_edge", 1, 0, 1, 1, "Cross needs an OUTER sensor (S1 or the last one)"),
     _p(_CR, "curve_ms", 250, 0, 2000, 10, "Curve guard: line off-centre this long = curve (ms, 0=off)"),
     _p(_CR, "curve_pos", 0.45, 0.2, 1.5, 0.05, "Curve guard: off-centre position limit"),
     _p(_CR, "cross_on", 3, 1, 50, 1, "Confirm cycles (x5 ms)"),
@@ -119,7 +119,7 @@ PARAMS = [
     _p(_MS, "m_steps", 7, 1, 12, 1, "Number of steps in the mission table"),
     _p(_MS, "fire_skip", 0, 0, 1, 1, "After a fire is out use the 'ALT' column"),
     _p(_MS, "start_blank", 600, 0, 5000, 50, "Ignore cross lines after start (ms)"),
-    _p(_MS, "stop_min", 5, 3, 5, 1, "Sensors that mean STOP bar (5)"),
+    _p(_MS, "stop_min", 5, 3, 5, 1, "Sensors that mean STOP bar (of 5; with 8 sensors 5 -> 8, 4 -> 6, 3 -> 5)"),
     _p(_MS, "turn_adv", 200, 0, 1000, 10, "Drive forward before a turn (ms)"),
     _p(_MS, "turn_spd", 150, 50, 255, 1, "Turn / U-turn speed PWM"),
     _p(_MS, "turn_min", 90, 0, 1000, 10, "Turn: spin at least (ms)"),
@@ -134,6 +134,8 @@ PARAMS = [
     _p(_MS, "end_roll", 0, 0, 1000, 10, "Roll on after the line ends (ms)"),
     _p(_G, "pitch", 20, 8, 30, 0.5, "Line sensor pitch: centre to centre (mm)"),
     _p(_G, "line_w", 38, 20, 60, 1, "Black line width on the field (mm)"),
+    # appended last on purpose: older robots keep the same setting numbers
+    _p(_G, "n_sens", 5, 5, 8, 3, "Number of line sensors: 5 or 8 (set the real sensor pitch too)"),
 ]
 ARDUINO_COUNT = next(i for i, p in enumerate(PARAMS) if p.group == _ST)   # settings of the old Arduino firmware
 BY_NAME = {p.name: p for p in PARAMS}
@@ -145,7 +147,15 @@ BOOLS = {"line_level", "inv_l", "inv_r", "adapt", "fire_low", "left_hi",
 
 def clamp(name, value):
     p = BY_NAME[name]
-    return max(p.lo, min(p.hi, value))
+    value = max(p.lo, min(p.hi, value))
+    if name == "n_sens":                      # only 5 or 8 sensors exist
+        value = 8 if value >= 6.5 else 5
+    return value
+
+
+def sensor_count(values):
+    """Number of line sensors (5 or 8) from the current settings."""
+    return 8 if values.get("n_sens", 5) >= 6.5 else 5
 
 
 def fmt(name, value):

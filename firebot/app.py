@@ -18,7 +18,7 @@ from . import pages
 from . import protocol as proto
 from .kwidgets import KLabel
 from .link import RobotLink, available_ports, WIFI_PORT
-from .params import ARDUINO_COUNT, BOOLS, BY_NAME, GROUPS, PARAMS, clamp, fmt
+from .params import ARDUINO_COUNT, BOOLS, BY_NAME, GROUPS, PARAMS, clamp, fmt, sensor_count
 from .tuner import SmartTuner, advice, metrics
 from .widgets import (BG, BLUE, CARD, CYAN, DIM, GREEN, GRID, ORANGE, PINK, PURPLE, RED, TEXT, YELLOW,
                       Bar, Card, FlameRadar, SensorView, StripChart)
@@ -394,9 +394,9 @@ class App(ctk.CTk):
         tab.grid_rowconfigure(1, weight=1)
         c = Card(tab, "1. LINE SENSOR LEVEL", GREEN)
         c.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
-        KLabel(c, text="Put ALL five sensors on the floor (no line), then press the button.", wraplength=430).pack(padx=10)
+        KLabel(c, text="Choose 5 or 8 sensors, put ALL sensors on the floor (no line), then press the button.", wraplength=430).pack(padx=10)
         button(c, "Check floor reading", GREEN, self.check_floor).pack(pady=6)
-        self._rows(c, ["line_level"])
+        self._rows(c, ["n_sens", "line_level", "pitch", "line_w"])
         self.line_result = KLabel(c, text="", wraplength=430, text_color=YELLOW)
         self.line_result.pack(padx=10, pady=(0, 8))
         c = Card(tab, "2. FLAME THRESHOLD from real readings", RED)
@@ -713,12 +713,13 @@ class App(ctk.CTk):
     def check_floor(self):
         if not self.tele or not self.link.connected:
             return self.say("Not connected.", RED)
-        n = bin(self.tele.mask).count("1")
-        if n >= 4:
+        count = sensor_count(self.values)
+        n = bin(self.tele.mask & ((1 << count) - 1)).count("1")
+        if n >= count - 1:
             self.set_value("line_level", 1 - self.values["line_level"])
             text = f"{n} sensors claimed a line on bare floor, so the level was flipped. Check again."
         elif n == 0:
-            text = "Correct: no sensor sees a line on the floor. Now slide the line under S1..S5."
+            text = f"Correct: no sensor sees a line on the floor. Now slide the line under S1..S{count}."
         else:
             text = f"{n} sensor(s) still see a line: adjust their potentiometer or height."
         self.line_result.configure(text=text)
@@ -924,7 +925,7 @@ class App(ctk.CTk):
             self.mission.on_step(ev[1])
         elif kind == "info":
             self.robot_params.clear()
-            if ev[2] not in (ARDUINO_COUNT, len(PARAMS)):
+            if not ARDUINO_COUNT <= ev[2] <= len(PARAMS):      # new settings are only ever appended
                 messagebox.showwarning("Version mismatch", "Firmware and GUI have different settings. Upload the firmware from this package.")
         elif kind == "ack":
             parts, code = ev[1], ev[2]
@@ -1009,7 +1010,7 @@ class App(ctk.CTk):
         fire = bool(t.flags & proto.F_FLAME)
         v = self.values
         if tab == "Dashboard":
-            self.sensor_view.show(t.mask, t.pos, t.mask != 0)
+            self.sensor_view.show(t.mask, t.pos, t.mask != 0, sensor_count(v))
             self.radar.show(t.servo, t.flame, fire, v["fire_th"], v["fire_low"] > 0.5, v["left_hi"] > 0.5)
             self.bar_l.show(t.pwm_l)
             self.bar_r.show(t.pwm_r)
@@ -1021,7 +1022,7 @@ class App(ctk.CTk):
             self.sweep_radar.show(t.servo, t.flame, fire, v["fire_th"], v["fire_low"] > 0.5, v["left_hi"] > 0.5)
         elif tab == "Testing":
             self.test_view.configure(text=(
-                f"sensors S1-S5 : {' '.join('■' if t.sensor(i) else '□' for i in range(5))}\n"
+                f"sensors S1-S{sensor_count(v)} : {' '.join('■' if t.sensor(i) else '□' for i in range(sensor_count(v)))}\n"
                 f"flame A0      : {t.flame}  {'FIRE' if fire else ''}\n"
                 f"servo         : {t.servo}°\n"
                 f"motors L / R  : {t.pwm_l} / {t.pwm_r}\n"

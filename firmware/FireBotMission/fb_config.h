@@ -3,8 +3,9 @@
 #include <Arduino.h>
 
 #if defined(ARDUINO_ARCH_AVR)                 // ---------- Arduino Uno / Nano ----------
-  // S1 = far LEFT ... S5 = far RIGHT
-  static const uint8_t FB_PIN_SENSOR[5] = {A5, A4, A3, A2, A1};
+  // S1 = far LEFT ... S5 = far RIGHT.  The Uno has no 3 free pins left, so 8 sensors need the STM32.
+  #define FB_SENSOR_PINS 5
+  static const uint8_t FB_PIN_SENSOR[FB_SENSOR_PINS] = {A5, A4, A3, A2, A1};
   #define FB_PIN_FLAME      A0                // analog module AO (set the setting flame_adc = 1 to use it as analog)
   #define FB_PIN_PUMP       8
   #define FB_PIN_BUTTON     7                 // to GND when pressed
@@ -19,7 +20,9 @@
   #define FB_SERIAL         Serial
   #define FB_ANALOG_MAX     1023
 #else                                         // ---------- STM32F103 Blue Pill (STM32duino) ----------
-  static const uint8_t FB_PIN_SENSOR[5] = {PB12, PB11, PB10, PB14, PB7};
+  // S1 = far LEFT ... S5 (5-sensor bar) ... S8 = far RIGHT (8-sensor bar: OUT6..OUT8 on PB3, PB4, PB6, 5 V tolerant)
+  #define FB_SENSOR_PINS 8
+  static const uint8_t FB_PIN_SENSOR[FB_SENSOR_PINS] = {PB12, PB11, PB10, PB14, PB7, PB3, PB4, PB6};
   #define FB_PIN_FLAME      PB13
   #define FB_PIN_PUMP       PB15
   #define FB_PIN_BUTTON     PA8

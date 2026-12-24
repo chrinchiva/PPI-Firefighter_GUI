@@ -8,9 +8,10 @@
 uint32_t hal_millis(void) { return millis(); }
 uint32_t hal_micros(void) { return micros(); }
 
+uint8_t hal_sensor_count(void) { return FB_SENSOR_PINS; }
 uint8_t hal_read_sensors(void) {
   uint8_t m = 0;
-  for (uint8_t i = 0; i < 5; i++) if (digitalRead(FB_PIN_SENSOR[i])) m |= (uint8_t)(1 << i);
+  for (uint8_t i = 0; i < FB_SENSOR_PINS; i++) if (digitalRead(FB_PIN_SENSOR[i])) m |= (uint8_t)(1 << i);
   return m;
 }
 bool hal_flame_digital(void) { return digitalRead(FB_PIN_FLAME) != 0; }
@@ -60,7 +61,11 @@ uint16_t hal_serial_free(void) { return (uint16_t)FB_SERIAL.availableForWrite();
 void hal_serial_write(const uint8_t* d, uint16_t n) { FB_SERIAL.write(d, n); }
 
 void hal_init_pins(void) {
-  for (uint8_t i = 0; i < 5; i++) pinMode(FB_PIN_SENSOR[i], INPUT);
+#if defined(ARDUINO_ARCH_STM32) && defined(STM32F1xx)
+  __HAL_RCC_AFIO_CLK_ENABLE();
+  __HAL_AFIO_REMAP_SWJ_NOJTAG();             // PB3 / PB4 (sensors 6, 7) become normal pins; SWD upload still works
+#endif
+  for (uint8_t i = 0; i < FB_SENSOR_PINS; i++) pinMode(FB_PIN_SENSOR[i], INPUT);
   pinMode(FB_PIN_FLAME, INPUT);
   pinMode(FB_PIN_PUMP, OUTPUT); digitalWrite(FB_PIN_PUMP, LOW);
   pinMode(FB_PIN_BUTTON, INPUT_PULLUP);

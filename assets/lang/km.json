@@ -80,7 +80,7 @@
  "Press STOP first, put the robot on the line, then start tuning.": "ចុចឈប់ជាមុន ដាក់រ៉ូបូតលើខ្សែ រួចចាប់ផ្តើមកែតម្រូវ។",
  "Pump OFF": "បិទស្នប់",
  "Pump test: nozzle into a container. Max 500 ms, 3 s cool-down.": "សាកល្បងស្នប់៖ ដាក់ក្បាលបាញ់ក្នុងធុង។ អតិបរមា ៥០០ ms ហើយសម្រាក ៣ វិ។",
- "Put ALL five sensors on the floor (no line), then press the button.": "ដាក់ឧបករណ៍ចាប់ទាំង ៥ លើឥដ្ឋ (គ្មានខ្សែ) រួចចុចប៊ូតុង។",
+ "Choose 5 or 8 sensors, put ALL sensors on the floor (no line), then press the button.": "ជ្រើសរើស ៥ ឬ ៨ ឧបករណ៍ចាប់ ដាក់ឧបករណ៍ចាប់ទាំងអស់លើឥដ្ឋ (គ្មានខ្សែ) រួចចុចប៊ូតុង។",
  "Put your own .png / .jpg pictures in that folder and they appear here after a restart.": "ដាក់រូប .png / .jpg របស់អ្នកក្នុងថតនោះ នោះវានឹងបង្ហាញនៅទីនេះ បន្ទាប់ពីចាប់ផ្តើមកម្មវិធីឡើងវិញ។",
  "RELEASE NOTES": "កំណត់ចំណាំកំណែ",
  "RIGHT": "ស្តាំ",

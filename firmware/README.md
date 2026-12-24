@@ -23,6 +23,12 @@ row of the **mission table**, editable from the PC app (tab *Mission* and *All S
 | 7 | STOP BAR at the water tank | stop 3 s, then straight on until the line is gone, stop in the Safe Zone |
 
 CROSS = at least `cross_min` sensors black including an outer one. `cross_min = 0` (default) works it out: a plain line lights `ceil(line_w x 1.05 / pitch)` sensors at most, a CROSS needs one more (pitch 20 mm -> 3, pitch 15.24 mm -> 4). STOP BAR = `stop_min` (5) sensors black.
+
+**5 or 8 line sensors** (setting `n_sens`, Settings > Motors & sensors or the Calibration tab): everything works the same way.
+The position is always -2..+2 (8 sensors are scaled to it, so `kp`/`kd` stay valid), "outer" = S1 and the last sensor,
+"centre" = S3 (5) or S4+S5 (8), and counts written for 5 sensors are scaled for 8: `stop_min` 5 -> 8, 4 -> 6, 3 -> 5
+(same for a non-zero `cross_min`). Type the real `pitch` of the 8-sensor bar (typically 10-16 mm).
+Pins: STM32 OUT6..OUT8 = PB3, PB4, PB6 (5 V tolerant). Arduino Uno/Nano: 5 sensors only (no free pins).
 On the RED side every LEFT/RIGHT is swapped automatically, so you keep ONE table.
 
 STM32CubeIDE (HAL, Blue Pill): see `STM32CubeIDE/README.md` (drop-in for your `FireBot_Init/Task` project, same core).
@@ -42,5 +48,6 @@ STM32CubeIDE (HAL, Blue Pill): see `STM32CubeIDE/README.md` (drop-in for your `F
 
 ## Checking without a robot
 `firmware/sim/build.sh` builds a PC simulator that runs this exact firmware code on a model of the Rev B field
-(differential drive, 5 sensors, LED fires, pump). `./sim --tests` = 44 scenarios (both sides, both fires, speeds, noise, start errors,
-edited tables, jumps); `./sim --sweep 200 7` = random robots. This proves the logic, **not** your motors or sensors.
+(differential drive, 5 or 8 sensors, LED fires, pump). `./sim` = 68 scenarios (both sides, both fires, speeds, noise, start errors,
+edited tables, jumps, and the same set with 8 sensors at 10-18 mm pitch); `./sim --sweep 200 7` = random robots
+(`SIMNS=8 ./sim --sweep 200 7` with 8 sensors). This proves the logic, **not** your motors or sensors.

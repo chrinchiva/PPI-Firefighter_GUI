@@ -94,6 +94,8 @@ def test_spec_rules():
     spec = read("PPI-FireBot.spec")
     assert "console=False" in spec and "exclude_binaries=True" in spec and "COLLECT" in spec
     assert 'collect_data_files("customtkinter")' in spec
+    # Wi-Fi bridge: without this hidden import the installed app says "protocol 'socket' not known"
+    assert '"serial.urlhandler.protocol_socket"' in spec
     assert "version=" in spec and "icon=" in spec and "V.EXE_NAME" in spec
     assert (ROOT / "assets" / "defaults" / "icon.ico").is_file()
     assert (ROOT / "assets" / "lang" / "km.json").is_file()

@@ -5,7 +5,8 @@
 
 uint32_t hal_millis(void);
 uint32_t hal_micros(void);
-uint8_t  hal_read_sensors(void);              // bit0 = S1 (left) ... bit4 = S5 (right); 1 = pin reads HIGH
+uint8_t  hal_read_sensors(void);              // bit0 = S1 (left) ... bit4 = S5 / bit7 = S8 (right); 1 = pin reads HIGH
+uint8_t  hal_sensor_count(void);              // line-sensor inputs this board has: 5 or 8 (setting n_sens is limited to it)
 bool     hal_flame_digital(void);             // true = flame pin reads HIGH
 uint16_t hal_flame_analog(void);              // 0..1023 (0 when no analog flame sensor is wired)
 void     hal_motor(int16_t left, int16_t right);   // -255..255, forward = positive; polarity/trim already applied

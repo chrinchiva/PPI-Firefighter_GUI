@@ -12,6 +12,14 @@ choose **More info -> Run anyway**. Only do this for a file you downloaded from 
 USB cable: pick the COM port, press **CONNECT**. ESP8266 bridge: pick `WIFI`. The app remembers the last port.
 The tabs (Dashboard, Graphs, PID & Adaptive, Smart Tuner, Calibration, Testing, All Settings, Debug & Log) work as in FireBot Studio.
 
+## 5 or 8 line sensors
+
+Calibration tab, card 1: choose **5 or 8** sensors (`n_sens`), type the real sensor **pitch** (mm, centre to centre)
+and the line width, then press **Save to robot EEPROM**. The Dashboard then shows S1..S5 or S1..S8.
+Everything else works the same way: the position is always -2..+2, so the PID gains, the Smart Tuner, the mission
+table and the STOP-bar / CROSS rules need no change (counts set for 5 sensors are scaled for 8 by the robot).
+8 sensors need the STM32 board: OUT6..OUT8 go to PB3, PB4, PB6. The Arduino Uno/Nano supports 5 sensors only.
+
 ## Mission tab (competition run, BLUE / RED)
 1. Upload `firmware/FireBotMission` to the robot (see `firmware/README.md`), connect, press *Read from robot*.
 2. **SIDE**: BLUE (Team A, table as written) or RED (Team B, left/right swapped automatically). Optional switch on the robot: setting `side_sw`.

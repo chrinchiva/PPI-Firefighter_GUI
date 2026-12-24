@@ -20,6 +20,9 @@ datas += [(str(ROOT / "assets"), "assets")]                   # logo, icon, wiri
 hiddenimports = [
     "serial.tools.list_ports_windows", "serial.tools.list_ports_posix",
     "serial.tools.list_ports_linux", "serial.tools.list_ports_osx",
+    # pyserial loads socket:// (the Wi-Fi bridge) by name at run time, so PyInstaller cannot see it
+    "serial.urlhandler.protocol_socket", "serial.urlhandler.protocol_loop",
+    "serial.urlhandler.protocol_rfc2217", "serial.urlhandler.protocol_alt",
     "PIL._tkinter_finder",
 ]
 

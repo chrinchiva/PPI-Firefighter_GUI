@@ -26,6 +26,7 @@ struct World {
   // configuration
   double pitch = 20, sens_fwd = 70, wheelbase = 150, vmax = 600, tau = 0.05, nose = 120, flame_fwd = 100;
   double noise = 0;               // probability that one sensor reading is wrong
+  int ns = 5;                     // line sensors on the bar: 5 or 8
   bool mirror = false;
   // state
   double t = 0;                   // seconds
@@ -86,7 +87,7 @@ static bool black_at(double px, double py) {
   return false;
 }
 static void sensor_xy(int i, double& px, double& py) {            // i = 0 is S1 (far left)
-  double lat = (2 - i) * W.pitch;
+  double lat = ((W.ns - 1) / 2.0 - i) * W.pitch;
   px = W.x + W.sens_fwd * cos(W.th) - lat * sin(W.th);
   py = W.y + W.sens_fwd * sin(W.th) + lat * cos(W.th);
 }
@@ -115,9 +116,10 @@ static void physics_ms() {
 // ------------------------------------------------------------------------------------------------ HAL
 uint32_t hal_millis(void) { return (uint32_t)(W.t * 1000 + 0.5); }
 uint32_t hal_micros(void) { return (uint32_t)(W.t * 1e6); }
+uint8_t hal_sensor_count(void) { return 8; }                     // the simulated board has 8 sensor inputs
 uint8_t hal_read_sensors(void) {
   uint8_t m = 0;
-  for (int i = 0; i < 5; i++) {
+  for (int i = 0; i < W.ns; i++) {
     double px, py; sensor_xy(i, px, py);
     bool b = black_at(px, py);
     if (W.noise > 0 && W.rnd() < W.noise) b = !b;
@@ -176,6 +178,7 @@ struct Scn {
   double x0 = 1540, y0 = 190, th0 = PI_ / 2;   // start pose in lane-A coordinates (mirrored for RED)
   double dx = 0, dy = 0, dth = 0;              // start error
   double pitch = 20, vmax = 600, noise = 0, sens_fwd = 70;
+  int ns = 5;                                  // 5 or 8 line sensors
   double max_time = 40;
   bool expect_done = true;
   int expect_count = 7;                        // -1 = do not check
@@ -192,7 +195,7 @@ static Result run(const Scn& s) {
   Result r;
   memset(&W.eeprom, 0xFF, sizeof(W.eeprom));
   W.rx.clear(); W.tx.clear();
-  W.mirror = s.red; W.pitch = s.pitch; W.vmax = s.vmax; W.noise = s.noise; W.sens_fwd = s.sens_fwd;
+  W.mirror = s.red; W.pitch = s.pitch; W.vmax = s.vmax; W.noise = s.noise; W.sens_fwd = s.sens_fwd; W.ns = s.ns;
   W.t = 0; W.vl = W.vr = 0; W.pwm_l = W.pwm_r = 0; W.pump = false; W.seen_pump = false; W.odo = 0; W.still_t = W.best_still_water = 0;
   build_field();
   W.tg[0].on = s.fire[0]; W.tg[1].on = s.fire[1]; W.tg[0].wet = W.tg[1].wet = 0;
@@ -201,6 +204,7 @@ static Result run(const Scn& s) {
   fb::init();
   fb::P[P_side] = s.red ? 1 : 0;
   fb::P[P_pitch] = (float)s.pitch;                                // the coach enters the real sensor pitch in the app
+  fb::set_param(P_n_sens, (float)s.ns);                           // ... and the number of sensors
   if (s.setup) s.setup();
   if (const char* e = getenv("SIMSET")) {                          // SIMSET="turn_adv=150,kp=40" overrides settings (experiments)
     std::string z = e; size_t p = 0;
@@ -276,6 +280,33 @@ static std::vector<Scn> scenarios() {
       s.expect_count = f == 2 ? 5 : 7;                   // fire 2 out -> skip F1 (count 5 = water bar); fire 1 lit: F2 had no fire, nothing skipped
       v.push_back(s);
     }
+  }
+  // 8 line sensors: the same missions must work without changing any other setting
+  for (int red = 0; red < 2; red++) {
+    const char* sd = red ? "RED  8 sensors " : "BLUE 8 sensors ";
+    for (int f = 1; f <= 2; f++) {
+      Scn s; s.ns = 8; s.pitch = 14; s.red = red; s.fire[f - 1] = true; s.expect_f_out[f - 1] = true; s.expect_spray_min = 1;
+      s.name = std::string(sd) + "fire " + std::to_string(f) + " lit, pitch 14"; v.push_back(s);
+    }
+    { Scn s; s.ns = 8; s.pitch = 14; s.red = red; s.fire[0] = s.fire[1] = true; s.expect_f_out[0] = s.expect_f_out[1] = true;
+      s.expect_spray_min = 2; s.name = std::string(sd) + "BOTH fires lit, pitch 14"; v.push_back(s); }
+    { Scn s; s.ns = 8; s.pitch = 14; s.red = red; s.name = std::string(sd) + "NO fire lit, pitch 14";
+      s.extra = [](Result& r) { if (r.spray != 0) fail_(r, "sprayed without fire"); }; v.push_back(s); }
+    for (int f = 1; f <= 2; f++) {
+      Scn s; s.ns = 8; s.pitch = 14; s.red = red; s.fire[f - 1] = true; s.expect_f_out[f - 1] = true;
+      s.name = std::string(sd) + "fire " + std::to_string(f) + " lit, fire_skip = 1";
+      s.setup = [] { fb::P[P_fire_skip] = 1; };
+      s.expect_count = f == 2 ? 5 : 7;
+      v.push_back(s);
+    }
+    for (double pitch : {10.0, 12.0, 16.0, 18.0}) {
+      Scn s; s.ns = 8; s.red = red; s.fire[0] = true; s.expect_f_out[0] = true; s.pitch = pitch; s.max_time = 70;
+      s.name = std::string(sd) + "fire 1, sensor pitch " + std::to_string((int)pitch) + " mm"; v.push_back(s);
+    }
+    { Scn s; s.ns = 8; s.pitch = 14; s.red = red; s.fire[0] = true; s.expect_f_out[0] = true; s.noise = 0.003;
+      s.max_time = 50; s.name = std::string(sd) + "fire 1, 0.3% sensor noise"; v.push_back(s); }
+    { Scn s; s.ns = 8; s.pitch = 14; s.red = red; s.fire[1] = true; s.expect_f_out[1] = true; s.dx = 12; s.dth = 0.08;
+      s.name = std::string(sd) + "fire 2, start 12 mm off and 4.5 deg crooked"; v.push_back(s); }
   }
   // robustness: sensor pitch, speed, noise, start error
   for (int red = 0; red < 2; red++) {
@@ -384,16 +415,17 @@ static int stdio_mode() {
   return 0;
 }
 
-// random robustness sweep: ./sim --sweep N [seed]
+// random robustness sweep: ./sim --sweep N [seed]      (SIMNS=8: 8 line sensors, pitch 10..18 mm)
 static int sweep(int n, uint32_t seed) {
   W.seed = seed; int bad = 0;
   for (int i = 0; i < n; i++) {
     Scn s; double r1 = W.rnd(), r2 = W.rnd(), r3 = W.rnd(), r4 = W.rnd(), r5 = W.rnd(), r6 = W.rnd(), r7 = W.rnd();
     s.red = r1 > 0.5; int f = r2 < 0.5 ? 0 : 1; s.fire[f] = true; s.expect_f_out[f] = true;
-    s.pitch = getenv("SIMPITCH") ? atof(getenv("SIMPITCH")) : 15.2 + 8.8 * r3; s.vmax = 520 + 280 * r4; s.noise = getenv("SIMNOISE") ? atof(getenv("SIMNOISE")) : (r5 < 0.5 ? 0 : 0.002); s.dx = (r6 - 0.5) * 24; s.dth = (r7 - 0.5) * 0.16;
+    s.ns = getenv("SIMNS") && atoi(getenv("SIMNS")) == 8 ? 8 : 5;
+    s.pitch = getenv("SIMPITCH") ? atof(getenv("SIMPITCH")) : (s.ns == 8 ? 10 + 8 * r3 : 15.2 + 8.8 * r3); s.vmax = 520 + 280 * r4; s.noise = getenv("SIMNOISE") ? atof(getenv("SIMNOISE")) : (r5 < 0.5 ? 0 : 0.002); s.dx = (r6 - 0.5) * 24; s.dth = (r7 - 0.5) * 0.16;
     s.max_time = 70; double adv = 180 + 120 * W.rnd(); double kp = 38 + 25 * W.rnd();
     s.setup = [adv, kp] { fb::P[P_turn_adv] = (float)adv; fb::P[P_kp] = (float)kp; };
-    char nm[160]; snprintf(nm, sizeof(nm), "%s fire%d pitch=%.1f vmax=%.0f noise=%.3f dx=%.0f dth=%.2f adv=%.0f kp=%.0f", s.red ? "RED " : "BLUE", f + 1, s.pitch, s.vmax, s.noise, s.dx, s.dth, adv, kp);
+    char nm[160]; snprintf(nm, sizeof(nm), "%s %ds fire%d pitch=%.1f vmax=%.0f noise=%.3f dx=%.0f dth=%.2f adv=%.0f kp=%.0f", s.red ? "RED " : "BLUE", s.ns, f + 1, s.pitch, s.vmax, s.noise, s.dx, s.dth, adv, kp);
     s.name = nm;
     Result r = run(s);
     if (!r.pass) { bad++; show(s, r, false); }

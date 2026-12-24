@@ -8,3 +8,5 @@ installer_output/
 data/
 *.broken
 *.lock
+STM32_PPI_FireBot_Code/Debug/
+STM32_PPI_FireBot_Code/Release/
