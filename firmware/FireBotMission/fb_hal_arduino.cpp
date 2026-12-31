@@ -4,14 +4,21 @@
 #include <EEPROM.h>
 #include "fb_config.h"
 #include "fb_hal.h"
+#include "fb_core.h"
 
 uint32_t hal_millis(void) { return millis(); }
 uint32_t hal_micros(void) { return micros(); }
 
 uint8_t hal_sensor_count(void) { return FB_SENSOR_PINS; }
-uint8_t hal_read_sensors(void) {
+uint8_t hal_read_sensors(void) {            // bit0 = far LEFT
   uint8_t m = 0;
+#if defined(FB_SENSOR_S1_RIGHT)
+  // the list starts with S1 = far RIGHT: with n sensors S1 -> bit n-1, Sn -> bit 0
+  const uint8_t n = (fb::P[P_n_sens] > 6.5f && FB_SENSOR_PINS >= 8) ? 8 : 5;
+  for (uint8_t k = 0; k < n; k++) if (digitalRead(FB_PIN_SENSOR[k])) m |= (uint8_t)(1 << (n - 1 - k));
+#else
   for (uint8_t i = 0; i < FB_SENSOR_PINS; i++) if (digitalRead(FB_PIN_SENSOR[i])) m |= (uint8_t)(1 << i);
+#endif
   return m;
 }
 bool hal_flame_digital(void) { return digitalRead(FB_PIN_FLAME) != 0; }

@@ -196,6 +196,6 @@ def test_check_and_record_remembers_even_on_failure(github):
     with pytest.raises(UpdateError):
         updater.check_and_record(s)
     assert s.get("last_update_check") > 0
-    github.release("v1.1.0")
+    github.release("v99.0.0")
     s.set(update_repo="o/r")
     assert updater.check_and_record(s).newer

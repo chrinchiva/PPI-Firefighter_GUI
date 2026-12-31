@@ -18,7 +18,7 @@ fb_Live fb_L;
 
 /* --------------------------------------------------------------------------------------------- */
 static struct {
-  uint8_t  phase, after, act, dir;
+  uint8_t  phase, after, act, dir, opt;
   uint32_t t, wait_ms, adv_ms;
   bool     seen, tune, remote;
   uint8_t  attempts, out_cnt, smp_i, smp_hits;
@@ -69,6 +69,35 @@ static uint8_t full_mask(void) { return (uint8_t)((1u << nsens()) - 1u); }
 static uint8_t outer_mask(void) { return (uint8_t)(1u | (1u << (nsens() - 1))); }
 static uint8_t centre_mask(void) { return nsens() == 5 ? 0x04 : 0x18; }
 static uint8_t scale_cnt(uint8_t c5) { return nsens() == 5 ? c5 : (uint8_t)((c5 * 8u + 2u) / 5u); }
+
+// ---- sensor wire order (settings order5 / order8) ----------------------------------------------------
+// The code is the number of a permutation (0 = normal), so the same wire can never be used twice.
+// Place 0 = S1 (far RIGHT).  wire_of[place] = the input S(x+1) that is really connected there.
+static uint8_t  wire_of[8];
+static uint8_t  order_n = 0;
+static uint16_t order_code = 0;
+static void order_update(void) {
+  const uint8_t n = nsens();
+  const uint16_t code = (uint16_t)(n == 5 ? PV(order5) : PV(order8));
+  if (n == order_n && code == order_code) return;
+  uint8_t left[8];
+  uint16_t f = 1, c = code;
+  for (uint8_t i = 0; i < n; i++) { left[i] = i; if (i) f = (uint16_t)(f * i); }      // f = (n-1)!
+  for (uint8_t i = 0; i < n; i++) {
+    uint8_t k = (uint8_t)(c / f); c = (uint16_t)(c % f);
+    wire_of[i] = left[k];
+    for (uint8_t j = k; j + 1 < n - i; j++) left[j] = left[j + 1];
+    if (i + 1 < n) f = (uint16_t)(f / (n - 1 - i));
+  }
+  order_n = n; order_code = code;
+}
+static uint8_t reorder(uint8_t raw) {                      // bit n-1 = S1 ... bit 0 = Sn, before and after
+  order_update();
+  if (order_code == 0) return raw;
+  uint8_t m = 0;
+  for (uint8_t i = 0; i < order_n; i++) if ((raw >> (order_n - 1 - wire_of[i])) & 1) m |= (uint8_t)(1u << (order_n - 1 - i));
+  return m;
+}
 
 static uint8_t plain_max(void) {
   float p = PV(pitch) < 1 ? 1 : PV(pitch);
@@ -189,6 +218,11 @@ static void follow_again(void) {
   set_phase(PH_FOLLOW);
 }
 
+static void follow_from_bar(void) {            // go on after a stop ON a bar: this bar must not be counted a second time
+  follow_again();
+  D.active = true; D.fired = true;
+}
+
 static void begin_advance(uint32_t ms, uint8_t next) {
   R.after = next;
   R.adv_ms = ms;
@@ -199,11 +233,17 @@ static void begin_advance(uint32_t ms, uint8_t next) {
 
 static void begin_uturn(void) { R.seen = false; R.ok_cnt = 0; set_phase(PH_UTURN_OUT); }
 
+// The fire step is finished: U-turn, or go straight on when the step has no U-turn.
+static void leave_fire(void) { if (R.opt & O_UTURN) begin_uturn(); else follow_from_bar(); }
+
+// Is this step used by the team that is driving?  on: 0 = nobody, 1 = both, 2 = BLUE only, 3 = RED only
+static bool step_on(uint8_t on) { return on == 1 || on == (uint8_t)(2 + L.side); }
+
 static void on_event(uint8_t kind) {
   uint8_t row = L.step;
   fb_Step s = steps[row - 1];
   uint8_t act = s.act, dir = s.dir, next = (uint8_t)(row + 1);
-  if (!s.on) act = A_GO;
+  if (!step_on(s.on)) act = A_GO;
   else if (PV(fire_skip) > 0.5f && L.fire_done && s.alt_act != FB_ALT_NONE) {
     act = s.alt_act; dir = s.alt_dir;
     if (s.alt_next) next = s.alt_next;
@@ -212,6 +252,7 @@ static void on_event(uint8_t kind) {
   L.step = next;
   L.lastev = (uint8_t)(kind + 1);
   R.act = act;
+  R.opt = s.opt;
   R.dir = (uint8_t)((dir ^ L.side) & 1);
   R.wait_ms = s.wait ? s.wait : (uint32_t)PV(refill_ms);
   D.fired = true;
@@ -310,11 +351,11 @@ static void phase_look(void) {
     if (flame_raw()) R.smp_hits++;
     R.smp_i++;
     if (R.smp_i >= (uint8_t)PV(smp_n)) {
-      if (R.smp_hits >= (uint8_t)PV(smp_hit)) {
+      if (R.smp_hits >= (uint8_t)PV(smp_hit) && (R.opt & O_SPRAY)) {
         set_phase(PH_SPRAY); R.out_cnt = 0; R.attempts = 1;
         if (L.spray < 255) L.spray++;
         pump(true);
-      } else begin_uturn();
+      } else leave_fire();
     }
   }
 }
@@ -322,10 +363,14 @@ static void phase_look(void) {
 static void phase_spray(void) {
   halt();
   pump(true);
+  if (!(R.opt & O_CHECK)) {                // no flame check wanted: spray for pump_ms, then go on
+    if (timed_out(R.t, (uint32_t)PV(pump_ms))) { pump(false); L.fire_done = 1; leave_fire(); }
+    return;
+  }
   if (PV(spray_mode) > 0.5f) {
     if (!flame_raw()) { if (R.out_cnt < 250) R.out_cnt++; } else R.out_cnt = 0;
-    if (R.out_cnt >= (uint8_t)PV(out_hits)) { pump(false); L.fire_done = 1; begin_uturn(); return; }
-    if (timed_out(R.t, (uint32_t)PV(spray_lim))) { pump(false); L.error = E_FIRE_NOT_OUT; begin_uturn(); }
+    if (R.out_cnt >= (uint8_t)PV(out_hits)) { pump(false); L.fire_done = 1; leave_fire(); return; }
+    if (timed_out(R.t, (uint32_t)PV(spray_lim))) { pump(false); L.error = E_FIRE_NOT_OUT; leave_fire(); }
   } else if (timed_out(R.t, (uint32_t)PV(pump_ms))) {
     pump(false); set_phase(PH_VERIFY);
   }
@@ -338,8 +383,8 @@ static void phase_verify(void) {
     if (R.attempts < (uint8_t)PV(max_spray)) {
       R.attempts++; if (L.spray < 255) L.spray++;
       set_phase(PH_SPRAY); pump(true);
-    } else { L.error = E_FIRE_NOT_OUT; begin_uturn(); }
-  } else { L.fire_done = 1; begin_uturn(); }
+    } else { L.error = E_FIRE_NOT_OUT; leave_fire(); }
+  } else { L.fire_done = 1; leave_fire(); }
 }
 
 static void phase_end_run(void) {
@@ -356,9 +401,181 @@ static void to_done(void) {
   set_phase(PH_DONE);
 }
 
+/* ---- FIRE SCAN TEST (bench, started from the GUI) - same steps as the old FireBot firmware:
+ *  1 SCAN   : servo sweeps scan_lo..scan_hi in scan_step, sampling the flame sensor at each angle
+ *  2 AIM    : turn the robot (or only the servo when noz_servo = 1) until the centre probe sees the fire
+ *  3 SPRAY  : pump on (until out when spray_mode = 1, else pump_ms)
+ *  4 VERIFY : look centre / left / right again; fire still there -> aim + spray again (max_spray times)
+ *  ends in DONE (fire out), NO_FIRE_FOUND, or ERROR (AIM_TIMEOUT / FIRE_NOT_OUT). STOP or the button stop it. */
+static struct {
+  int16_t  val[37];
+  uint8_t  n, i, sub, taken, hits, vstep;
+  int      servo, fire_ang, base, s_c, s_l, s_r;
+  bool     busy, det, d_c, d_l, d_r, seen, vstarted;
+  int8_t   dir, last_dir;
+  float    pulse;
+  long     sum;
+  int      strength, best;
+  uint32_t next, turn_end, aim_t;
+} S = { .servo = -1 };
+
+enum { AIM_TURN, AIM_C, AIM_L, AIM_R };
+
+static int iclamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static int scan_angle(int i) { return (int)PV(scan_lo) + i * (int)PV(scan_step); }
+static int to_left(void) { return PV(left_hi) > 0.5f ? 1 : -1; }
+static int fire_strength(void) {                       /* bigger = stronger fire, 0..1023 */
+  if (PV(flame_adc) > 0.5f) { int v = hal_flame_analog(); return PV(fire_low) > 0.5f ? 1023 - v : v; }
+  return flame_raw() ? 1023 : 0;
+}
+static void smp_start(int angle) {                     /* move the servo, wait, then take smp_n samples */
+  int from = S.servo < 0 ? (int)PV(noz_ang) : S.servo;
+  int travel = angle > from ? angle - from : from - angle;
+  S.servo = iclamp(angle, 0, 180);
+  S.busy = true; S.taken = S.hits = 0; S.sum = 0;
+  S.next = now + (uint32_t)PV(settle) + (uint32_t)travel * 3U;
+}
+static bool smp_done(void) {
+  if (!S.busy || !reached(S.next)) return false;
+  S.sum += fire_strength();
+  if (flame_raw()) S.hits++;
+  S.taken++;
+  S.next = now + (uint32_t)PV(smp_ms);
+  if (S.taken < (uint8_t)PV(smp_n)) return false;
+  S.busy = false;
+  S.strength = (int)(S.sum / S.taken);
+  uint8_t need = (uint8_t)PV(smp_hit) < S.taken ? (uint8_t)PV(smp_hit) : S.taken;
+  S.det = S.hits >= need;
+  return true;
+}
+static int probe_angle(int side) {                     /* -1 left, 0 centre, +1 right */
+  int base = PV(noz_servo) > 0.5f ? S.base : (int)PV(noz_ang);
+  return iclamp(base - side * to_left() * (int)PV(probe), 0, 180);
+}
+static void aim_probe(void) { halt(); S.sub = AIM_C; smp_start(probe_angle(0)); }
+static void aim_turn(int8_t dir, uint32_t ms) {
+  S.last_dir = dir;
+  if (PV(noz_servo) > 0.5f) {                          /* the servo aims, the robot stays still */
+    S.base = iclamp(S.base - dir * to_left() * ((int)PV(probe) / 2), 0, 180);
+    aim_probe();
+    return;
+  }
+  S.sub = AIM_TURN; S.turn_end = now + ms;
+  S.servo = (int)PV(noz_ang);
+  drive(dir * PV(aim_spd), -dir * PV(aim_spd));        /* dir +1 = turn right */
+}
+static void start_aim(bool from_scan) {
+  set_phase(PH_AIM); S.aim_t = now;
+  S.pulse = PV(aim_pulse); S.last_dir = 0; S.base = S.fire_ang;
+  int diff = S.fire_ang - (int)PV(noz_ang);
+  bool is_left = PV(left_hi) > 0.5f ? diff > 0 : diff < 0;
+  S.dir = is_left ? -1 : 1;
+  int ad = diff < 0 ? -diff : diff;
+  uint32_t first = (uint32_t)(ad * PV(aim_msdeg));
+  if (PV(noz_servo) < 0.5f && from_scan && ad > (int)PV(probe) / 2 && first > 0) aim_turn(S.dir, first);
+  else aim_probe();
+}
+static void start_fspray(void) {
+  if (L.spray < 255) L.spray++;
+  S.servo = PV(noz_servo) > 0.5f ? S.base : (int)PV(noz_ang);
+  halt(); R.out_cnt = 0; R.smp_t = now;
+  set_phase(PH_FSPRAY); pump(true);
+}
+static void scan_end(uint8_t ph) {
+  halt(); pump(false); S.busy = false; S.servo = -1;
+  L.flags &= (uint16_t)~F_REMOTE; R.remote = false;
+  if (ph == PH_DONE) L.fire_done = 1;
+  set_phase(ph);
+}
+static void phase_scan_test(void) {
+  switch (R.phase) {
+    case PH_SCAN: {
+      halt();
+      if (!smp_done()) return;
+      S.val[S.i] = S.det ? (int16_t)S.strength : -1;
+      if (++S.i < S.n) { smp_start(scan_angle(S.i)); return; }
+      int best = -1;
+      for (int i = 0; i < S.n; i++) if (S.val[i] > best) best = S.val[i];
+      if (best < 0) { scan_end(PH_NOFIRE); return; }
+      long sum = 0; int n = 0;
+      for (int i = 0; i < S.n; i++)
+        if (S.val[i] >= 0 && S.val[i] >= best - (int)PV(aim_margin)) { sum += scan_angle(i); n++; }
+      S.fire_ang = (int)(sum / n);
+      start_aim(true);
+      return;
+    }
+    case PH_AIM: {
+      if (timed_out(S.aim_t, (uint32_t)PV(aim_to))) { S.servo = -1; fail(E_AIM_TIMEOUT); return; }
+      if (S.sub == AIM_TURN) { if (reached(S.turn_end)) aim_probe(); return; }
+      halt();
+      if (!smp_done()) return;
+      if (S.sub == AIM_C) { S.s_c = S.strength; S.d_c = S.det; S.sub = AIM_L; smp_start(probe_angle(-1)); return; }
+      if (S.sub == AIM_L) { S.s_l = S.strength; S.d_l = S.det; S.sub = AIM_R; smp_start(probe_angle(1)); return; }
+      S.s_r = S.strength; S.d_r = S.det;
+      int m = (int)PV(aim_margin);
+      if (S.d_c && S.s_c + m >= S.s_l && S.s_c + m >= S.s_r) { start_fspray(); return; }   /* fire straight ahead */
+      int8_t dir = S.dir;
+      if (S.d_c || S.d_l || S.d_r) {
+        int l = S.d_l ? S.s_l : 0, r = S.d_r ? S.s_r : 0;
+        if (l != r) dir = l > r ? -1 : 1;
+      }
+      if (S.last_dir != 0 && dir != S.last_dir) { S.pulse *= 0.6f; if (S.pulse < 25) S.pulse = 25; }
+      S.dir = dir;
+      aim_turn(dir, (uint32_t)S.pulse);
+      return;
+    }
+    case PH_FSPRAY: {
+      halt(); pump(true);
+      if (PV(spray_mode) < 0.5f) { if (timed_out(R.t, (uint32_t)PV(pump_ms))) goto verify; return; }
+      if (timed_out(R.smp_t, 20)) { R.smp_t = now; if (flame_raw()) R.out_cnt = 0; else if (R.out_cnt < 250) R.out_cnt++; }
+      if (timed_out(R.t, (uint32_t)PV(spray_lim)) || (timed_out(R.t, 300) && R.out_cnt >= (uint8_t)PV(out_hits))) goto verify;
+      return;
+    verify:
+      pump(false); set_phase(PH_FVERIFY);
+      S.vstep = 0; S.seen = false; S.vstarted = false; S.best = 0;
+      return;
+    }
+    case PH_FVERIFY: {
+      halt();
+      if (!S.vstarted) {
+        if (!timed_out(R.t, (uint32_t)PV(vfy_ms))) return;
+        S.vstarted = true; smp_start(probe_angle(0)); return;
+      }
+      if (!smp_done()) return;
+      if (S.det) { S.seen = true; if (S.strength > S.best) { S.best = S.strength; S.fire_ang = S.servo; } }
+      S.vstep++;
+      if (S.vstep < 6) { static const int8_t side[3] = {0, -1, 1}; smp_start(probe_angle(side[S.vstep % 3])); return; }
+      if (!S.seen) { scan_end(PH_DONE); return; }
+      if (L.spray >= (uint8_t)PV(max_spray)) { S.servo = -1; fail(E_FIRE_NOT_OUT); return; }
+      start_aim(false);
+      return;
+    }
+    default: return;
+  }
+}
+
+uint8_t fb_cmd_scan(void) {
+  if (fb_running() || R.phase == PH_TEST) return ACK_NOT_ALLOWED;
+  L.error = 0; L.spray = 0; L.fire_done = 0;
+  R.remote = true; R.hb = now; L.flags |= F_REMOTE;    /* the GUI started it: stop if the PC link is lost */
+  int span = (int)PV(scan_hi) - (int)PV(scan_lo);
+  if (span < 0) span = 0;
+  int n = span / (int)PV(scan_step) + 1;
+  S.n = (uint8_t)(n > 37 ? 37 : n);
+  S.i = 0; S.servo = -1;
+  set_phase(PH_SCAN);
+  smp_start(scan_angle(0));
+  return ACK_OK;
+}
+
+int fb_servo_target(void) {
+  return (R.phase == PH_SCAN || R.phase == PH_AIM || R.phase == PH_FSPRAY || R.phase == PH_FVERIFY) ? S.servo : -1;
+}
+
 static void run_phase(void) {
   switch (R.phase) {
-    case PH_WAIT: case PH_DONE: case PH_ERROR: halt(); break;
+    case PH_WAIT: case PH_DONE: case PH_ERROR: case PH_NOFIRE: halt(); break;
+    case PH_SCAN: case PH_AIM: case PH_FSPRAY: case PH_FVERIFY: phase_scan_test(); break;
     case PH_START_DELAY:
       halt();
       if (timed_out(R.t, (uint32_t)PV(start_dly))) { follow_again(); D.lock_until = now + (uint32_t)PV(start_blank); }
@@ -373,7 +590,11 @@ static void run_phase(void) {
       if (!timed_out(R.t, (uint32_t)PV(brake_ms))) drive(-PV(brake_pwm), -PV(brake_pwm));
       else {
         halt();
-        if (R.act == A_FIRE) { R.smp_i = R.smp_hits = 0; R.smp_t = 0; set_phase(PH_LOOK); }
+        if (R.act == A_FIRE && !(R.opt & O_CHECK)) {
+          if (R.opt & O_SPRAY) { if (L.spray < 255) L.spray++; set_phase(PH_SPRAY); pump(true); }
+          else leave_fire();
+        }
+        else if (R.act == A_FIRE) { R.smp_i = R.smp_hits = 0; R.smp_t = 0; set_phase(PH_LOOK); }
         else if (R.act == A_STOP) to_done();
         else set_phase(PH_REFILL);
       }
@@ -387,7 +608,7 @@ static void run_phase(void) {
       halt();
       if (timed_out(R.t, R.wait_ms)) {
         if (R.act == A_END) { R.last_seen = now; pid_reset(L.pos); F.spd = PV(cross_spd); set_phase(PH_END_RUN); }
-        else follow_again();
+        else follow_from_bar();
       }
       break;
     case PH_END_RUN:  phase_end_run(); break;
@@ -435,7 +656,7 @@ bool fb_set_param(int idx, float v) {
 
 bool fb_set_step(int idx, const fb_Step* s) {
   if (idx < 1 || idx > FB_MAX_STEPS) return false;
-  if (s->on > 1 || s->ev > 1 || s->act >= A_COUNT || s->dir > 1 || s->adv > 5000 || s->wait > 20000) return false;
+  if (s->on > 3 || s->opt > O_ALL || s->ev > 1 || s->act >= A_COUNT || s->dir > 1 || s->adv > 5000 || s->wait > 20000) return false;
   if (s->alt_act != FB_ALT_NONE && (s->alt_act >= A_COUNT || s->alt_dir > 1 || s->alt_next > FB_MAX_STEPS)) return false;
   steps[idx - 1] = *s;
   return true;
@@ -446,7 +667,7 @@ void fb_defaults_params(void) {
 }
 
 static fb_Step mk(uint8_t ev, uint8_t act, uint8_t dir, uint8_t alt_act, uint8_t alt_dir, uint8_t alt_next) {
-  fb_Step s = {1, ev, act, dir, 0, 0, alt_act, alt_dir, alt_next};
+  fb_Step s = {1, ev, act, dir, 0, 0, alt_act, alt_dir, alt_next, O_ALL};
   return s;
 }
 
@@ -491,15 +712,21 @@ void fb_save(void) {
 bool fb_load_saved(void) {
   uint16_t head[3];
   hal_store_read(0, head, sizeof(head));
-  if (head[0] != MAGIC || head[1] != FB_PARAM_COUNT || head[2] != layout_id()) return false;
+  const uint16_t n = head[1];             // an older program saved fewer settings: new ones are only ever added at the end
+  if (head[0] != MAGIC || n > FB_PARAM_COUNT || n <= P_n_sens || head[2] != layout_id()) return false;
+  const uint16_t np = (uint16_t)(n * sizeof(float)), off_s = (uint16_t)(OFF_P + np), off_c = (uint16_t)(off_s + sizeof(fb_steps));
   uint16_t c;
-  hal_store_read(OFF_C, &c, sizeof(c));
-  if (c != (uint16_t)(sum_store(OFF_P, sizeof(fb_P)) ^ sum_store(OFF_S, sizeof(fb_steps)))) return false;
-  hal_store_read(OFF_P, P, sizeof(fb_P));
-  hal_store_read(OFF_S, steps, sizeof(fb_steps));
+  hal_store_read(off_c, &c, sizeof(c));
+  if (c != (uint16_t)(sum_store(OFF_P, np) ^ sum_store(off_s, sizeof(fb_steps)))) return false;
+  hal_store_read(OFF_P, P, np);
+  hal_store_read(off_s, steps, sizeof(fb_steps));
   bool ok = true;
   for (int i = 0; i < FB_PARAM_COUNT; i++) { float v = P[i]; if (!fb_set_param(i, v)) ok = false; }
-  for (int i = 0; i < FB_MAX_STEPS; i++) { fb_Step s = steps[i]; if (!fb_set_step(i + 1, &s)) ok = false; }
+  for (int i = 0; i < FB_MAX_STEPS; i++) {
+    fb_Step s = steps[i];
+    if (n <= P_order5) s.opt = O_ALL;     // this byte did not exist yet
+    if (!fb_set_step(i + 1, &s)) ok = false;
+  }
   if (!ok) { fb_defaults_params(); fb_defaults_steps(); return false; }
   return true;
 }
@@ -515,8 +742,10 @@ void fb_init(void) {
   R.phase = PH_WAIT;
 }
 
+static bool idle_phase(uint8_t ph) { return ph == PH_WAIT || ph == PH_DONE || ph == PH_ERROR || ph == PH_NOFIRE; }
+
 bool fb_running(void) {
-  return R.phase != PH_WAIT && R.phase != PH_DONE && R.phase != PH_ERROR && R.phase != PH_TEST;
+  return !idle_phase(R.phase) && R.phase != PH_TEST;
 }
 
 uint8_t fb_cmd_start(bool from_pc) {
@@ -554,6 +783,8 @@ uint8_t fb_cmd_tune(void) {
   set_phase(PH_START_DELAY);
   return ACK_OK;
 }
+
+bool fb_test_mode(void) { return R.phase == PH_TEST; }
 
 uint8_t fb_cmd_test(bool on) {
   if (on) {
@@ -603,7 +834,8 @@ uint8_t fb_cmd_skip(void) {
       L.count++; L.step++;
       D.fired = true;
       return ACK_OK;
-    case PH_LOOK: case PH_SPRAY: case PH_VERIFY: pump(false); begin_uturn(); return ACK_OK;
+    case PH_LOOK: case PH_SPRAY: case PH_VERIFY: pump(false); leave_fire(); return ACK_OK;
+    case PH_SCAN: case PH_AIM: case PH_FSPRAY: case PH_FVERIFY: fb_cmd_stop(); return ACK_OK;
     case PH_REFILL: R.wait_ms = 0; return ACK_OK;
     case PH_ADVANCE: R.seen = false; set_phase(R.after); return ACK_OK;
     case PH_TURN_OUT: case PH_TURN_IN: case PH_UTURN_OUT: case PH_UTURN_IN: follow_again(); return ACK_OK;
@@ -635,6 +867,11 @@ uint8_t fb_state_number(void) {
     case PH_RECOVER: return S_RECOVER_LINE;
     case PH_DONE: return S_COMPLETE;
     case PH_ERROR: return S_ERROR;
+    case PH_SCAN: return S_SCAN_FIRE;
+    case PH_AIM: return S_AIM;
+    case PH_FSPRAY: return S_SPRAY;
+    case PH_FVERIFY: return S_VERIFY_FIRE;
+    case PH_NOFIRE: return S_NO_FIRE_FOUND;
     default: return S_TEST;
   }
 }
@@ -645,6 +882,7 @@ void fb_tick(void) {
   const uint8_t ns = nsens(), full = full_mask();
   uint8_t raw = hal_read_sensors() & full;
   if (PV(line_level) < 0.5f) raw ^= full;
+  raw = reorder(raw);
   if (PV(sens_rev) > 0.5f) {
     uint8_t r = 0; for (uint8_t i = 0; i < ns; i++) if ((raw >> i) & 1) r |= (uint8_t)(1u << (ns - 1 - i));
     raw = r;
@@ -676,11 +914,11 @@ void fb_tick(void) {
 
   L.phase = R.phase;
   L.pwm_l = (int16_t)out_l; L.pwm_r = (int16_t)out_r;
-  if (R.phase == PH_WAIT || R.phase == PH_DONE || R.phase == PH_ERROR) { L.base = 0; L.p = L.i = L.d = L.corr = 0; }
+  if (idle_phase(R.phase)) { L.base = 0; L.p = L.i = L.d = L.corr = 0; }
 
   float l = out_l * PV(trim_l) * 0.01f, r = out_r * PV(trim_r) * 0.01f;
   if (PV(inv_l) > 0.5f) l = -l;
   if (PV(inv_r) > 0.5f) r = -r;
   hal_motor((int16_t)clampf(l, -255, 255), (int16_t)clampf(r, -255, 255));
-  hal_led(R.phase != PH_WAIT && R.phase != PH_DONE && R.phase != PH_ERROR);
+  hal_led(!idle_phase(R.phase));
 }

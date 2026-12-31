@@ -18,10 +18,11 @@ from . import pages
 from . import protocol as proto
 from .kwidgets import KLabel
 from .link import RobotLink, available_ports, WIFI_PORT
-from .params import ARDUINO_COUNT, BOOLS, BY_NAME, GROUPS, PARAMS, clamp, fmt, sensor_count
+from .params import ARDUINO_COUNT, BOOLS, BY_NAME, GROUPS, HIDDEN, PARAMS, clamp, fmt, sensor_count
 from .tuner import SmartTuner, advice, metrics
 from .widgets import (BG, BLUE, CARD, CYAN, DIM, GREEN, GRID, ORANGE, PINK, PURPLE, RED, TEXT, YELLOW,
                       Bar, Card, FlameRadar, SensorView, StripChart)
+from .guide import GuideTab
 from .mission_tab import MissionTab
 from .ui import FONT_B, append, button, check_row, replace, textbox
 
@@ -119,7 +120,7 @@ class App(ctk.CTk):
         self.tabs = ctk.CTkTabview(self, fg_color=BG, segmented_button_selected_color=BLUE,
                                    segmented_button_fg_color=CARD, command=self._on_tab)
         self.tabs.grid(row=1, column=1, sticky="nsew", padx=8)
-        names = ["Dashboard", "Mission", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing", "All Settings", "Debug & Log"]
+        names = ["Dashboard", "Setup Guide", "Mission", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing", "All Settings", "Debug & Log"]
         extra = ["Wiring", "Updates", "Preferences"]          # built when first opened
         self._tab_keys = {tr(n): n for n in names + extra}
         self._lazy = {"Wiring": pages.build_wiring, "Updates": pages.build_updates, "Preferences": pages.build_prefs}
@@ -135,6 +136,7 @@ class App(ctk.CTk):
         self._tab_testing(self.tabs.tab(tr("Testing")))
         self._tab_settings(self.tabs.tab(tr("All Settings")))
         self._tab_debug(self.tabs.tab(tr("Debug & Log")))
+        self.guide = GuideTab(self, self.tabs.tab(tr("Setup Guide")))
         self.message = KLabel(self, text="Choose the COM port and press CONNECT.", anchor="w", text_color=YELLOW)
         self.message.grid(row=2, column=1, sticky="ew", padx=16, pady=(0, 4))
 
@@ -397,6 +399,7 @@ class App(ctk.CTk):
         KLabel(c, text="Choose 5 or 8 sensors, put ALL sensors on the floor (no line), then press the button.", wraplength=430).pack(padx=10)
         button(c, "Check floor reading", GREEN, self.check_floor).pack(pady=6)
         self._rows(c, ["n_sens", "line_level", "pitch", "line_w"])
+        button(c, "Set the sensor order", CYAN, self.open_sensor_order).pack(pady=(4, 0))
         self.line_result = KLabel(c, text="", wraplength=430, text_color=YELLOW)
         self.line_result.pack(padx=10, pady=(0, 8))
         c = Card(tab, "2. FLAME THRESHOLD from real readings", RED)
@@ -477,7 +480,7 @@ class App(ctk.CTk):
         for col, groups in zip(cols, layout):
             for g in groups:
                 KLabel(col, text=g.upper(), text_color=CYAN, font=FONT_B, anchor="w").pack(fill="x", padx=6, pady=(10, 2))
-                self._rows(col, [p.name for p in PARAMS if p.group == g])
+                self._rows(col, [p.name for p in PARAMS if p.group == g and p.name not in HIDDEN])
 
     def _tab_debug(self, tab):
         row = ctk.CTkFrame(tab, fg_color="transparent")
@@ -531,6 +534,17 @@ class App(ctk.CTk):
             return False
         return True
 
+    def is_driving(self):
+        return bool(self.tele) and self.tele.state_name not in ("WAIT_START", "COMPLETE", "NO_FIRE_FOUND", "ERROR", "TEST")
+
+    def open_sensor_order(self):
+        self.open_tab("Mission")
+        self.mission.show_view("SENSORS")
+
+    def open_tab(self, name):
+        self.tabs.set(tr(name))
+        self._on_tab()
+
     def stop_robot(self):
         self.release(send=False)
         self.sweeping = None
@@ -566,6 +580,8 @@ class App(ctk.CTk):
                 self.link.set_param(name, value)
         if name == "fire_th":
             self.charts[4].ref = value
+        if hasattr(self, "mission"):
+            self.mission.on_setting(name)
 
     def upload_all(self):
         if not self.link.connected:
@@ -886,6 +902,7 @@ class App(ctk.CTk):
             t = ev[1]
             self.tele = t
             self.dirty = True
+            self.mission.on_tele(t)
             self.history.append(t)
             for samples in (r[1] for r in self.recording.values()):
                 samples.append(t)
@@ -934,8 +951,10 @@ class App(ctk.CTk):
                 self.say(f"Robot refused {','.join(parts)}: {reason}", RED)
                 if parts[0] == "TUNE" and self.tuner and self.tuner.active:
                     self.do_actions(self.tuner.finish("Robot refused to start.", keep=False))
-            elif parts[0] != "MOT" and parts[0] != "SRV":
-                self.say(f"OK: {','.join(parts)}", GREEN)
+            else:
+                self.mission.on_ack(parts)
+                if parts[0] not in ("MOT", "SRV"):
+                    self.say(f"OK: {','.join(parts)}", GREEN)
         elif kind == "fail":
             self.say(f"No answer to {','.join(ev[1])} - check the cable.", RED)
         elif kind == "status":
@@ -948,6 +967,7 @@ class App(ctk.CTk):
             if ev[1] == "disconnected":
                 self.robot_params.clear()
                 self.tele = None
+                self.mission.on_disconnect()
                 self.last_state = None
                 self.recording.clear()
                 self.sweeping = None
@@ -1022,7 +1042,7 @@ class App(ctk.CTk):
             self.sweep_radar.show(t.servo, t.flame, fire, v["fire_th"], v["fire_low"] > 0.5, v["left_hi"] > 0.5)
         elif tab == "Testing":
             self.test_view.configure(text=(
-                f"sensors S1-S{sensor_count(v)} : {' '.join('■' if t.sensor(i) else '□' for i in range(sensor_count(v)))}\n"
+                f"sensors S{sensor_count(v)}..S1 : {' '.join('■' if t.sensor(i) else '□' for i in range(sensor_count(v)))}\n"
                 f"flame A0      : {t.flame}  {'FIRE' if fire else ''}\n"
                 f"servo         : {t.servo}°\n"
                 f"motors L / R  : {t.pwm_l} / {t.pwm_r}\n"

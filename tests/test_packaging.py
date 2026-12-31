@@ -64,6 +64,7 @@ def test_build_bats_use_their_own_environment_not_the_system_python():
     assert ".venv\\Scripts" in read("run_windows.bat")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no executable bit")
 def test_linux_scripts_are_executable_and_valid():
     for name in ("run_linux.sh", "install_linux_shortcut.sh"):
         assert (ROOT / name).stat().st_mode & 0o111

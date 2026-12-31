@@ -20,9 +20,11 @@
   #define FB_SERIAL         Serial
   #define FB_ANALOG_MAX     1023
 #else                                         // ---------- STM32F103 Blue Pill (STM32duino) ----------
-  // S1 = far LEFT ... S5 (5-sensor bar) ... S8 = far RIGHT (8-sensor bar: OUT6..OUT8 on PB3, PB4, PB6, 5 V tolerant)
+  // Listed S1 first: S1 = far RIGHT, numbers go up to the LEFT (same as the CubeIDE project STM32_PPI_FireBot_Code).
+  // 5 sensors: S1..S5 = PB7, PB14, PB10, PB11, PB12 (S5 far left); 8 sensors: + S6..S8 = PB3, PB4, PB6 (S8 far left).
   #define FB_SENSOR_PINS 8
-  static const uint8_t FB_PIN_SENSOR[FB_SENSOR_PINS] = {PB12, PB11, PB10, PB14, PB7, PB3, PB4, PB6};
+  #define FB_SENSOR_S1_RIGHT 1
+  static const uint8_t FB_PIN_SENSOR[FB_SENSOR_PINS] = {PB7, PB14, PB10, PB11, PB12, PB3, PB4, PB6};
   #define FB_PIN_FLAME      PB13
   #define FB_PIN_PUMP       PB15
   #define FB_PIN_BUTTON     PA8

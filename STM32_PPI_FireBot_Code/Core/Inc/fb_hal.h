@@ -7,7 +7,7 @@
 
 uint32_t hal_millis(void);
 uint32_t hal_micros(void);
-uint8_t  hal_read_sensors(void);              /* bit0 = S1 (left) ... bit4 = S5 / bit7 = S8 (right); 1 = pin reads HIGH */
+uint8_t  hal_read_sensors(void);              /* bit0 = far LEFT ... bit n-1 = far RIGHT (= sensor S1); 1 = pin reads HIGH */
 uint8_t  hal_sensor_count(void);              /* line-sensor inputs this board has: 5 or 8 (setting n_sens is limited to it) */
 bool     hal_flame_digital(void);             /* true = flame pin reads HIGH */
 uint16_t hal_flame_analog(void);              /* 0..1023 (0 when no analog flame sensor is wired) */
@@ -16,6 +16,8 @@ void     hal_pump(bool on);
 bool     hal_button_start(void);              /* true while a START button is held */
 int8_t   hal_side_switch(void);               /* -1 = no choice, 0 = BLUE, 1 = RED */
 void     hal_led(bool on);
+uint8_t  hal_servo_test(int angle);           /* TEST mode: turn the flame-sensor servo to 0..180 deg; returns an ACK code */
+int      hal_servo_angle(void);               /* angle the servo is at now (for telemetry) */
 
 void     hal_store_read(uint16_t addr, void* dst, uint16_t n);     /* non-volatile memory (flash pages) */
 void     hal_store_write(uint16_t addr, const void* src, uint16_t n);

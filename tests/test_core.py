@@ -29,6 +29,7 @@ def test_dev_mode_data_folder_is_inside_the_project(monkeypatch, tmp_path):
     assert paths.data_dir() == tmp_path / "proj" / "data"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux folders; the Windows ones are tested below")
 def test_installed_mode_folders(monkeypatch, tmp_path):
     monkeypatch.delenv("PPIFB_DATA_DIR")
     monkeypatch.delenv("PPIFB_EXPORT_DIR")

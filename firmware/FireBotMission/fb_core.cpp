@@ -20,6 +20,7 @@ namespace {
 struct Run {
   uint8_t  phase;
   uint8_t  after;        // phase after ADVANCE / BRAKE
+  uint8_t  opt;          // O_... switches of the fire step in progress
   uint8_t  act;          // action of the line event in progress
   uint8_t  dir;          // turn direction already mirrored for the side
   uint32_t t;            // phase start (ms)
@@ -86,6 +87,35 @@ uint8_t full_mask() { return (uint8_t)((1u << nsens()) - 1u); }
 uint8_t outer_mask() { return (uint8_t)(1u | (1u << (nsens() - 1))); }
 uint8_t centre_mask() { return nsens() == 5 ? 0x04 : 0x18; }
 uint8_t scale_cnt(uint8_t c5) { return nsens() == 5 ? c5 : (uint8_t)((c5 * 8u + 2u) / 5u); }
+
+// ---- sensor wire order (settings order5 / order8) ----------------------------------------------------
+// The code is the number of a permutation (0 = normal), so the same wire can never be used twice.
+// Place 0 = S1 (far RIGHT).  wire_of[place] = the input S(x+1) that is really connected there.
+uint8_t  wire_of[8];
+uint8_t  order_n = 0;
+uint16_t order_code = 0;
+void order_update() {
+  const uint8_t n = nsens();
+  const uint16_t code = (uint16_t)(n == 5 ? PV(order5) : PV(order8));
+  if (n == order_n && code == order_code) return;
+  uint8_t left[8];
+  uint16_t f = 1, c = code;
+  for (uint8_t i = 0; i < n; i++) { left[i] = i; if (i) f = (uint16_t)(f * i); }      // f = (n-1)!
+  for (uint8_t i = 0; i < n; i++) {
+    uint8_t k = (uint8_t)(c / f); c = (uint16_t)(c % f);
+    wire_of[i] = left[k];
+    for (uint8_t j = k; j + 1 < n - i; j++) left[j] = left[j + 1];
+    if (i + 1 < n) f = (uint16_t)(f / (n - 1 - i));
+  }
+  order_n = n; order_code = code;
+}
+uint8_t reorder(uint8_t raw) {                      // bit n-1 = S1 ... bit 0 = Sn, before and after
+  order_update();
+  if (order_code == 0) return raw;
+  uint8_t m = 0;
+  for (uint8_t i = 0; i < order_n; i++) if ((raw >> (order_n - 1 - wire_of[i])) & 1) m |= (uint8_t)(1u << (order_n - 1 - i));
+  return m;
+}
 
 uint8_t plain_max() {
   float p = PV(pitch) < 1 ? 1 : PV(pitch);
@@ -209,6 +239,11 @@ void follow_again() {                   // hand over to the PID after a turn / s
   set_phase(PH_FOLLOW);
 }
 
+void follow_from_bar() {            // go on after a stop ON a bar: this bar must not be counted a second time
+  follow_again();
+  D.active = true; D.fired = true;
+}
+
 void begin_advance(uint32_t ms, uint8_t next) {
   R.after = next;
   R.adv_ms = ms;
@@ -219,11 +254,17 @@ void begin_advance(uint32_t ms, uint8_t next) {
 
 void begin_uturn() { R.seen = false; R.ok_cnt = 0; set_phase(PH_UTURN_OUT); }
 
+// The fire step is finished: U-turn, or go straight on when the step has no U-turn.
+void leave_fire() { if (R.opt & O_UTURN) begin_uturn(); else follow_from_bar(); }
+
+// Is this step used by the team that is driving?  on: 0 = nobody, 1 = both, 2 = BLUE only, 3 = RED only
+bool step_on(uint8_t on) { return on == 1 || on == (uint8_t)(2 + L.side); }
+
 void on_event(uint8_t kind) {          // kind: 0 cross, 1 bar
   uint8_t row = L.step;
   Step s = steps[row - 1];
   uint8_t act = s.act, dir = s.dir, next = row + 1;
-  if (!s.on) act = A_GO;
+  if (!step_on(s.on)) act = A_GO;
   else if (PV(fire_skip) > 0.5f && L.fire_done && s.alt_act != FB_ALT_NONE) {
     act = s.alt_act; dir = s.alt_dir;
     if (s.alt_next) next = s.alt_next;
@@ -232,6 +273,7 @@ void on_event(uint8_t kind) {          // kind: 0 cross, 1 bar
   L.step = next;
   L.lastev = kind + 1;
   R.act = act;
+  R.opt = s.opt;
   R.dir = (dir ^ L.side) & 1;
   R.wait_ms = s.wait ? s.wait : (uint32_t)PV(refill_ms);
   D.fired = true;
@@ -332,12 +374,12 @@ void phase_look() {
     if (flame_raw()) R.smp_hits++;
     R.smp_i++;
     if (R.smp_i >= (uint8_t)PV(smp_n)) {
-      if (R.smp_hits >= (uint8_t)PV(smp_hit)) {
+      if (R.smp_hits >= (uint8_t)PV(smp_hit) && (R.opt & O_SPRAY)) {
         R.attempts = 0;
         set_phase(PH_SPRAY); R.out_cnt = 0; R.attempts = 1;
         if (L.spray < 255) L.spray++;
         pump(true);
-      } else begin_uturn();
+      } else leave_fire();
     }
   }
 }
@@ -345,10 +387,14 @@ void phase_look() {
 void phase_spray() {
   halt();
   pump(true);
+  if (!(R.opt & O_CHECK)) {                // no flame check wanted: spray for pump_ms, then go on
+    if (timed_out(R.t, (uint32_t)PV(pump_ms))) { pump(false); L.fire_done = 1; leave_fire(); }
+    return;
+  }
   if (PV(spray_mode) > 0.5f) {
     if (!flame_raw()) { if (R.out_cnt < 250) R.out_cnt++; } else R.out_cnt = 0;
-    if (R.out_cnt >= (uint8_t)PV(out_hits)) { pump(false); L.fire_done = 1; begin_uturn(); return; }
-    if (timed_out(R.t, (uint32_t)PV(spray_lim))) { pump(false); L.error = E_FIRE_NOT_OUT; begin_uturn(); }
+    if (R.out_cnt >= (uint8_t)PV(out_hits)) { pump(false); L.fire_done = 1; leave_fire(); return; }
+    if (timed_out(R.t, (uint32_t)PV(spray_lim))) { pump(false); L.error = E_FIRE_NOT_OUT; leave_fire(); }
   } else if (timed_out(R.t, (uint32_t)PV(pump_ms))) {
     pump(false); set_phase(PH_VERIFY);
   }
@@ -361,8 +407,8 @@ void phase_verify() {
     if (R.attempts < (uint8_t)PV(max_spray)) {
       R.attempts++; if (L.spray < 255) L.spray++;
       set_phase(PH_SPRAY); pump(true);
-    } else { L.error = E_FIRE_NOT_OUT; begin_uturn(); }
-  } else { L.fire_done = 1; begin_uturn(); }
+    } else { L.error = E_FIRE_NOT_OUT; leave_fire(); }
+  } else { L.fire_done = 1; leave_fire(); }
 }
 
 void phase_end_run() {
@@ -391,7 +437,11 @@ void run_phase() {
       if (!timed_out(R.t, (uint32_t)PV(brake_ms))) drive(-PV(brake_pwm), -PV(brake_pwm));
       else {
         halt();
-        if (R.act == A_FIRE) { R.smp_i = R.smp_hits = 0; R.smp_t = 0; set_phase(PH_LOOK); }
+        if (R.act == A_FIRE && !(R.opt & O_CHECK)) {
+          if (R.opt & O_SPRAY) { if (L.spray < 255) L.spray++; set_phase(PH_SPRAY); pump(true); }
+          else leave_fire();
+        }
+        else if (R.act == A_FIRE) { R.smp_i = R.smp_hits = 0; R.smp_t = 0; set_phase(PH_LOOK); }
         else if (R.act == A_STOP) to_done();
         else set_phase(PH_REFILL);
       }
@@ -405,7 +455,7 @@ void run_phase() {
       halt();
       if (timed_out(R.t, R.wait_ms)) {
         if (R.act == A_END) { R.last_seen = now; pid_reset(L.pos); F.spd = PV(cross_spd); set_phase(PH_END_RUN); }
-        else follow_again();
+        else follow_from_bar();
       }
       break;
     case PH_END_RUN:  phase_end_run(); break;
@@ -456,7 +506,7 @@ bool set_param(int idx, float v) {
 
 bool set_step(int idx, const Step& s) {
   if (idx < 1 || idx > FB_MAX_STEPS) return false;
-  if (s.on > 1 || s.ev > 1 || s.act >= A_COUNT || s.dir > 1 || s.adv > 5000 || s.wait > 20000) return false;
+  if (s.on > 3 || s.opt > O_ALL || s.ev > 1 || s.act >= A_COUNT || s.dir > 1 || s.adv > 5000 || s.wait > 20000) return false;
   if (s.alt_act != FB_ALT_NONE && (s.alt_act >= A_COUNT || s.alt_dir > 1 || s.alt_next > FB_MAX_STEPS)) return false;
   steps[idx - 1] = s;
   return true;
@@ -476,14 +526,14 @@ void defaults_params() {
 //   count 7  stop bar at the water tank    stop 3 s, then straight until the line ends, stop in the Safe Zone
 void defaults_steps() {
   memset(steps, 0, sizeof(steps));
-  for (int i = 0; i < FB_MAX_STEPS; i++) { steps[i].on = 1; steps[i].ev = EV_CROSS; steps[i].act = A_GO; steps[i].alt_act = FB_ALT_NONE; }
-  steps[0] = Step{1, EV_CROSS, A_GO,   D_LEFT,  0, 0, FB_ALT_NONE, 0, 0};
-  steps[1] = Step{1, EV_BAR,   A_FIRE, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0};
-  steps[2] = Step{1, EV_CROSS, A_TURN, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0};
-  steps[3] = Step{1, EV_CROSS, A_GO,   D_LEFT,  0, 0, A_TURN, D_LEFT, 7};
-  steps[4] = Step{1, EV_BAR,   A_FIRE, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0};
-  steps[5] = Step{1, EV_CROSS, A_TURN, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0};
-  steps[6] = Step{1, EV_BAR,   A_END,  D_LEFT,  0, 0, FB_ALT_NONE, 0, 0};
+  for (int i = 0; i < FB_MAX_STEPS; i++) { steps[i].on = 1; steps[i].ev = EV_CROSS; steps[i].act = A_GO; steps[i].alt_act = FB_ALT_NONE; steps[i].opt = O_ALL; }
+  steps[0] = Step{1, EV_CROSS, A_GO,   D_LEFT,  0, 0, FB_ALT_NONE, 0, 0, O_ALL};
+  steps[1] = Step{1, EV_BAR,   A_FIRE, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0, O_ALL};
+  steps[2] = Step{1, EV_CROSS, A_TURN, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0, O_ALL};
+  steps[3] = Step{1, EV_CROSS, A_GO,   D_LEFT,  0, 0, A_TURN, D_LEFT, 7, O_ALL};
+  steps[4] = Step{1, EV_BAR,   A_FIRE, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0, O_ALL};
+  steps[5] = Step{1, EV_CROSS, A_TURN, D_RIGHT, 0, 0, FB_ALT_NONE, 0, 0, O_ALL};
+  steps[6] = Step{1, EV_BAR,   A_END,  D_LEFT,  0, 0, FB_ALT_NONE, 0, 0, O_ALL};
 }
 
 // ---- saved settings -------------------------------------------------------------------------------
@@ -516,15 +566,21 @@ void save() {
 bool load_saved() {
   uint16_t head[3];
   hal_store_read(0, head, sizeof(head));
-  if (head[0] != MAGIC || head[1] != FB_PARAM_COUNT || head[2] != layout_id()) return false;
+  const uint16_t n = head[1];             // an older program saved fewer settings: new ones are only ever added at the end
+  if (head[0] != MAGIC || n > FB_PARAM_COUNT || n <= P_n_sens || head[2] != layout_id()) return false;
+  const uint16_t np = (uint16_t)(n * sizeof(float)), off_s = (uint16_t)(OFF_P + np), off_c = (uint16_t)(off_s + sizeof(steps));
   uint16_t c;
-  hal_store_read(OFF_C, &c, sizeof(c));
-  if (c != (uint16_t)(sum_store(OFF_P, sizeof(P)) ^ sum_store(OFF_S, sizeof(steps)))) return false;
-  hal_store_read(OFF_P, P, sizeof(P));
-  hal_store_read(OFF_S, steps, sizeof(steps));
+  hal_store_read(off_c, &c, sizeof(c));
+  if (c != (uint16_t)(sum_store(OFF_P, np) ^ sum_store(off_s, sizeof(steps)))) return false;
+  hal_store_read(OFF_P, P, np);
+  hal_store_read(off_s, steps, sizeof(steps));
   bool ok = true;
   for (int i = 0; i < FB_PARAM_COUNT; i++) { float v = P[i]; if (!set_param(i, v)) ok = false; }
-  for (int i = 0; i < FB_MAX_STEPS; i++) { Step s = steps[i]; if (!set_step(i + 1, s)) ok = false; }
+  for (int i = 0; i < FB_MAX_STEPS; i++) {
+    Step s = steps[i];
+    if (n <= P_order5) s.opt = O_ALL;     // this byte did not exist yet
+    if (!set_step(i + 1, s)) ok = false;
+  }
   if (!ok) { defaults_params(); defaults_steps(); return false; }
   return true;
 }
@@ -626,7 +682,7 @@ uint8_t cmd_skip() {
       L.count++; L.step++;
       D.fired = true;
       return ACK_OK;
-    case PH_LOOK: case PH_SPRAY: case PH_VERIFY: pump(false); begin_uturn(); return ACK_OK;
+    case PH_LOOK: case PH_SPRAY: case PH_VERIFY: pump(false); leave_fire(); return ACK_OK;
     case PH_REFILL: R.wait_ms = 0; return ACK_OK;
     case PH_ADVANCE: R.seen = false; set_phase(R.after); return ACK_OK;
     case PH_TURN_OUT: case PH_TURN_IN: case PH_UTURN_OUT: case PH_UTURN_IN: follow_again(); return ACK_OK;
@@ -668,6 +724,7 @@ void tick() {
   const uint8_t ns = nsens(), full = full_mask();
   uint8_t raw = hal_read_sensors() & full;
   if (PV(line_level) < 0.5f) raw ^= full;
+  raw = reorder(raw);
   if (PV(sens_rev) > 0.5f) {
     uint8_t r = 0; for (uint8_t i = 0; i < ns; i++) if ((raw >> i) & 1) r |= (uint8_t)(1u << (ns - 1 - i));
     raw = r;

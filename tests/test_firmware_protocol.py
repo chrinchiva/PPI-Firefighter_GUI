@@ -1,25 +1,20 @@
 """Talks to the real firmware code (compiled for the PC, firmware/sim --stdio) with the app's own protocol module."""
-import shutil
+import random
 import subprocess
 
 import pytest
 
 from firebot import mission_model as mm
 from firebot import protocol as proto
+from firebot import sensors
 from firebot.params import PARAMS, BY_NAME
-from tests.test_mission import ROOT, SIM
-
-pytestmark = pytest.mark.skipif(shutil.which("g++") is None, reason="no g++")
+from tests.conftest import build_sim
 
 
-@pytest.fixture(scope="module")
-def exe(tmp_path_factory):
-    out = tmp_path_factory.mktemp("sim") / "sim"
-    src = [str(SIM / "sim.cpp"), str(ROOT / "firmware/FireBotMission/fb_core.cpp"),
-           str(ROOT / "firmware/FireBotMission/fb_comms.cpp")]
-    b = subprocess.run(["g++", "-std=c++11", "-O2", "-o", str(out)] + src, capture_output=True, text=True)
-    assert b.returncode == 0, b.stderr
-    return out
+@pytest.fixture(scope="module", params=["uno", "stm32"])
+def exe(request, tmp_path_factory):
+    """Every test runs with the Arduino code and with the STM32 code."""
+    return build_sim(request.param, tmp_path_factory.mktemp("sim"))
 
 
 class Robot:
@@ -127,3 +122,33 @@ def test_start_gives_telemetry_and_status(robot):
 def test_pitch_settings_exist_and_cross_auto():
     assert BY_NAME["cross_min"].default == 0 and BY_NAME["cross_min"].lo == 0
     assert BY_NAME["pitch"].default == 20 and BY_NAME["line_w"].default == 38
+
+
+def test_team_steps_and_fire_switches_round_trip(robot):
+    s = mm.Step(on=3, ev=1, act=2, dir=1, opt=5)
+    assert int(kinds(robot.cmd("MSET", *s.args(4)), "A")[0][2]) == 0
+    frames = robot.cmd("MGET") + robot.raw("\n") + robot.raw("\n")
+    rows = {int(f[1]): mm.Step.from_args(f[2:]) for f in kinds(frames, "M")}
+    assert rows[4] == s
+    for bad in (mm.Step(on=4), mm.Step(opt=8)):
+        assert int(kinds(robot.cmd("MSET", *bad.args(1)), "A")[0][2]) != 0
+    old_app = kinds(robot.cmd("MSET", 4, 1, 1, 2, 1, 0, 0, 255, 0, 0), "A")       # an older app sends no switches
+    assert int(old_app[0][2]) == 0
+    frames = robot.cmd("MGET") + robot.raw("\n") + robot.raw("\n")
+    assert mm.Step.from_args(next(f for f in kinds(frames, "M") if f[1] == "4")[2:]).opt == mm.O_ALL
+
+
+@pytest.mark.parametrize("count", [5, 8])
+def test_sensor_order_is_the_same_in_app_and_robot(robot, count):
+    """The robot must put input order[place] at that place, for many random orders."""
+    robot.cmd("HELLO")
+    robot.cmd("SET", "n_sens", count)
+    rnd = random.Random(count)
+    for _ in range(25):
+        order = rnd.sample(range(count), count)
+        robot.cmd("SET", sensors.order_name(count), sensors.encode(order))
+        place = rnd.randrange(count)
+        robot.raw(f"#raw {1 << (count - 1 - order[place])}\n")               # only this input reads black
+        t = proto.Telemetry.parse(kinds(robot.raw("\n"), "T")[-1])
+        assert t.mask == 1 << (count - 1 - place), (order, place)
+        assert sensors.lit_inputs(t.mask, order) == {order[place]}

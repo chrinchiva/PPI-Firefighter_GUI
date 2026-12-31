@@ -24,7 +24,7 @@ def _display_ok():
 
 pytestmark = pytest.mark.skipif(not _display_ok(), reason="no display (run under xvfb-run)")
 
-TABS = ["Dashboard", "Mission", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing",
+TABS = ["Dashboard", "Setup Guide", "Mission", "Graphs", "PID & Adaptive", "Smart Tuner", "Calibration", "Testing",
         "All Settings", "Debug & Log", "Wiring", "Updates", "Preferences"]
 
 
@@ -34,6 +34,13 @@ def make_app(lang):
     s.set(language=lang, auto_check_updates=False)
     i18n.set_language(lang)
     from firebot.app import App
+    for _ in range(3):
+        try:
+            return App(s), s
+        except tk.TclError as exc:                           # Windows: Tcl sometimes cannot read its own init.tcl for a moment
+            if "init.tcl" not in str(exc):
+                raise
+            time.sleep(1)
     return App(s), s
 
 
@@ -52,7 +59,7 @@ def test_every_page_opens(lang):
 
 
 def test_updates_page_shows_a_new_version(github, monkeypatch):
-    github.release("v1.1.0")
+    github.release("v99.0.0")
     app, s = make_app("en")
     try:
         s.set(update_repo="o/r")

@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include "fb_params.h"
 
-#define FB_VERSION      "2.0.0"
+#define FB_VERSION      "2.1.0"
 #define FB_MAX_STEPS    12
 #define FB_ALT_NONE     255
 
@@ -13,9 +13,10 @@ namespace fb {
 enum Ev  : uint8_t { EV_CROSS = 0, EV_BAR = 1 };                 // CROSS = 3+ sensors black, BAR = all 5 black
 enum Act : uint8_t { A_GO = 0, A_TURN = 1, A_FIRE = 2, A_WAIT = 3, A_END = 4, A_STOP = 5, A_COUNT = 6 };
 enum Dir : uint8_t { D_LEFT = 0, D_RIGHT = 1 };
+enum Opt : uint8_t { O_CHECK = 1, O_SPRAY = 2, O_UTURN = 4, O_ALL = 7 };   // switches of a FIRE step: flame check, spray, U-turn
 
 struct Step {
-  uint8_t  on;        // 0 = SKIP this step (the line is counted but the robot just drives straight over it)
+  uint8_t  on;        // 0 = SKIP this step (counted, the robot just drives straight over it), 1 = both teams, 2 = BLUE only, 3 = RED only
   uint8_t  ev;        // Ev: which kind of line this step waits for
   uint8_t  act;       // Act: what to do
   uint8_t  dir;       // D_LEFT / D_RIGHT, written for the BLUE side; RED mirrors it automatically
@@ -24,6 +25,7 @@ struct Step {
   uint8_t  alt_act;   // action to use when a fire is already out and setting fire_skip = 1 (FB_ALT_NONE = no alternative)
   uint8_t  alt_dir;
   uint8_t  alt_next;  // step to continue with after the alternative (0 = the next one)
+  uint8_t  opt;       // FIRE: O_CHECK + O_SPRAY + O_UTURN (7 = all, the normal way)
 };
 
 // ---- run phases ----------------------------------------------------------------------------------

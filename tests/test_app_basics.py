@@ -29,7 +29,7 @@ def test_data_dir_flag(capsys, tmp_path):
 
 
 def test_check_update_flag(github, capsys):
-    github.release("v1.1.0")
+    github.release("v99.0.0")                             # newer than any real version
     from core.settings import Settings
     Settings().set(update_repo="o/r")
     assert app_main.main(["--check-update"]) == 0
@@ -46,7 +46,10 @@ def test_check_update_failure_exit_code(monkeypatch, capsys):
 
 
 # ---- Khmer ----
-def test_needs_image_only_for_khmer():
+def test_needs_image_only_for_khmer(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert not khmer.needs_image("ក្រាហ្វ")                      # Windows draws Khmer itself
+    monkeypatch.setattr(sys, "platform", "linux")
     assert khmer.needs_image("ក្រាហ្វ") and khmer.needs_image("Pause ផ្អាក")
     assert not khmer.needs_image("Pause")
 

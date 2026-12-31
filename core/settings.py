@@ -17,6 +17,10 @@ DEFAULTS = {
     "start_with_windows": False,
     "last_port": "",
     "check_interval_hours": 24,
+    "field_width": 4.8,                # m, both lanes together (Mission tab > FIELD)
+    "field_length": 3.6,
+    "guide_done": [],                  # steps of the Setup Guide the user ticked
+    "guide_language": "",              # "" = same as the app
 }
 
 

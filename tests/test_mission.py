@@ -1,6 +1,6 @@
 """Mission model, params shared with the firmware, and the firmware simulator (built with g++)."""
+import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,9 +10,9 @@ import pytest
 from firebot import mission_model as mm
 from firebot import protocol as proto
 from firebot.params import ARDUINO_COUNT, PARAMS, BY_NAME
+from tests.conftest import build_sim
 
 ROOT = Path(__file__).resolve().parent.parent
-SIM = ROOT / "firmware" / "sim"
 
 
 def test_params_counts():
@@ -25,6 +25,12 @@ def test_generated_header_is_up_to_date():
     r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "gen_firmware_params.py"), "--check"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_stm32_project_has_the_same_settings():
+    a = (ROOT / "firmware" / "FireBotMission" / "fb_params.h").read_text()
+    b = (ROOT / "STM32_PPI_FireBot_Code" / "Core" / "Inc" / "fb_params.h").read_text()
+    assert a == b, "copy firmware/FireBotMission/fb_params.h to STM32_PPI_FireBot_Code/Core/Inc"
 
 
 def test_default_table_matches_firmware():
@@ -55,17 +61,26 @@ def test_status_and_states():
     st = proto.MissionStatus.parse(["S", "2", "3", "2", "1", "0", "0", "1", "7"])
     assert st and st.phase_name == "FOLLOW LINE" and st.side == 1
     assert proto.MissionStatus.parse(["S", "1"]) is None
-    assert len(proto.STATES) == 17
 
 
-@pytest.mark.skipif(shutil.which("g++") is None, reason="no g++")
-def test_firmware_simulator_passes(tmp_path):
-    exe = tmp_path / "sim"
-    src = [str(SIM / "sim.cpp"), str(ROOT / "firmware/FireBotMission/fb_core.cpp"),
-           str(ROOT / "firmware/FireBotMission/fb_comms.cpp")]
-    b = subprocess.run(["g++", "-std=c++11", "-O2", "-o", str(exe)] + src, capture_output=True, text=True)
-    assert b.returncode == 0, b.stderr
-    r = subprocess.run([str(exe), "--tests"], capture_output=True, text=True, timeout=600)
-    assert re.search(r"\b0 failed", r.stdout), r.stdout[-800:]
-    r = subprocess.run([str(exe), "--sweep", "60", "5"], capture_output=True, text=True, timeout=600)
-    assert r.returncode == 0, r.stdout[-800:]
+@pytest.mark.parametrize("header", ["firmware/FireBotMission/fb_core.h", "STM32_PPI_FireBot_Code/Core/Inc/fb_core.h"])
+def test_state_and_error_names_match_the_robot(header):
+    """The robot sends numbers; the app shows the name at that place, so both lists need the same order."""
+    text = (ROOT / header).read_text(encoding="utf-8")
+
+    def names(first, prefix):
+        body = text[text.index(first):]
+        return re.findall(prefix + r"([A-Z][A-Z_]*)", body[:body.index("}")])
+    states, errors = names("S_WAIT_START", r"\bS_"), names("E_NONE", r"\bE_")
+    assert len(states) == len(proto.STATES) and all(b.startswith(a) for a, b in zip(states, proto.STATES))
+    assert errors == proto.ERRORS
+
+
+@pytest.mark.parametrize("field", ["4x4", "4.8x3.6"])
+@pytest.mark.parametrize("core", ["uno", "stm32"])
+def test_firmware_simulator_passes(core, field, tmp_path):
+    exe = build_sim(core, tmp_path)
+    env = dict(os.environ, SIMFIELD=field)
+    for args in ([], ["--sweep", "60", "5"], ["--migrate"]):
+        r = subprocess.run([str(exe)] + args, capture_output=True, text=True, timeout=600, env=env)
+        assert r.returncode == 0, r.stdout[-800:]

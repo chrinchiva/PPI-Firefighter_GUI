@@ -5,15 +5,15 @@
 
 #include "main.h"
 
-/* Line sensors S1 (far LEFT) ... as the PC app shows them.  Setting "n_sens" (5 or 8) says how many are fitted.
- *   5-sensor bar: OUT1..OUT5 = PB12, PB11, PB10, PB14, PB7
- *   8-sensor bar: OUT1..OUT5 the same, OUT6..OUT8 = PB3, PB4, PB6  (all these pins are 5 V tolerant)
- * The old CubeMX labels S1..S5 count the other way (label S5 = PB12 = far left), so the list is S5..S1 on purpose.
- * Sensor bar mounted the other way round?  Set "sens_rev" = 1 in the app, no re-upload needed. */
+/* Line sensors, listed S1 first. S1 is ALWAYS the far RIGHT sensor; the numbers go up to the left.
+ * Setting "n_sens" (5 or 8) says how many are fitted:
+ *   5 sensors: S1..S5 = PB7, PB14, PB10, PB11, PB12           (right -> left, S5 = far left)
+ *   8 sensors: S1..S5 the same, S6..S8 = PB3, PB4, PB6         (right -> left, S8 = far left)
+ * All these pins are 5 V tolerant.  Sensor bar mounted the other way round?  Set "sens_rev" = 1 in the app. */
 #define LINE_COUNT  8
-#define LINE_PORTS  { S5_GPIO_Port, S4_GPIO_Port, S3_GPIO_Port, S2_GPIO_Port, S1_GPIO_Port, \
+#define LINE_PORTS  { S1_GPIO_Port, S2_GPIO_Port, S3_GPIO_Port, S4_GPIO_Port, S5_GPIO_Port, \
                       LINE6_GPIO_Port, LINE7_GPIO_Port, LINE8_GPIO_Port }
-#define LINE_PINS   { S5_Pin, S4_Pin, S3_Pin, S2_Pin, S1_Pin, LINE6_Pin, LINE7_Pin, LINE8_Pin }
+#define LINE_PINS   { S1_Pin, S2_Pin, S3_Pin, S4_Pin, S5_Pin, LINE6_Pin, LINE7_Pin, LINE8_Pin }
 
 /* Buttons (pull-up, pressed = LOW):
  *   RED  button PA8 : START / STOP.  With setting side_sw = 1 it also selects the RED side (Team B).

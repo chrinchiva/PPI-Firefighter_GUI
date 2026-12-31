@@ -1,6 +1,9 @@
 """Shared fixtures: every test gets its own data folder; a fake GitHub server runs on this computer."""
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -91,3 +94,27 @@ def github(monkeypatch):
     yield server
     server.server.shutdown()
     server.server.server_close()
+
+
+def build_sim(core, folder):
+    """The robot code compiled for this PC: core = "uno" (C++) or "stm32" (the C code of the CubeIDE project).
+
+    Needs g++, or a ready program named by the environment variable PPIFB_SIM_UNO / PPIFB_SIM_STM32."""
+    ready = os.environ.get("PPIFB_SIM_" + core.upper())
+    if ready:
+        return Path(ready)
+    if shutil.which("g++") is None:
+        pytest.skip("no g++")
+    sim, out = ROOT / "firmware" / "sim", Path(folder) / f"sim_{core}"
+    if core == "uno":
+        fw = ROOT / "firmware" / "FireBotMission"
+        jobs = [["g++", "-std=c++11", "-O2", "-o", out, sim / "sim.cpp", fw / "fb_core.cpp", fw / "fb_comms.cpp"]]
+    else:
+        fw = ROOT / "STM32_PPI_FireBot_Code" / "Core"
+        objs = [Path(folder) / f"{n}.o" for n in ("fb_core", "fb_comms")]
+        jobs = [["gcc", "-std=gnu11", "-O2", "-I", fw / "Inc", "-c", fw / "Src" / f"{o.stem}.c", "-o", o] for o in objs]
+        jobs.append(["g++", "-std=c++11", "-O2", "-DSIM_STM32", "-o", out, sim / "sim.cpp", *objs])
+    for job in jobs:
+        r = subprocess.run([str(x) for x in job], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+    return out

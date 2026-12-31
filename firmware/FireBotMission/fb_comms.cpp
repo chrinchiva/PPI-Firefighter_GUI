@@ -69,7 +69,7 @@ void send_param(int i) {
 void send_step(int i) {      // i: 1-based
   const Step& s = steps[i - 1];
   char b[72];
-  snprintf(b, sizeof(b), "M,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u", i, s.on, s.ev, s.act, s.dir, s.adv, s.wait, s.alt_act, s.alt_dir, s.alt_next);
+  snprintf(b, sizeof(b), "M,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", i, s.on, s.ev, s.act, s.dir, s.adv, s.wait, s.alt_act, s.alt_dir, s.alt_next, s.opt);
   put_frame(b);
 }
 
@@ -138,6 +138,7 @@ void run_command(long id, char** f, int n) {
     s.on = (uint8_t)ival(f[2]); s.ev = (uint8_t)ival(f[3]); s.act = (uint8_t)ival(f[4]); s.dir = (uint8_t)ival(f[5]);
     s.adv = (uint16_t)ival(f[6]); s.wait = (uint16_t)ival(f[7]);
     s.alt_act = (uint8_t)ival(f[8]); s.alt_dir = (uint8_t)ival(f[9]); s.alt_next = (uint8_t)ival(f[10]);
+    s.opt = n > 11 ? (uint8_t)ival(f[11]) : (uint8_t)O_ALL;        // older apps do not send it
     ack(id, set_step((int)ival(f[1]), s) ? ACK_OK : ACK_BAD_VALUE);
     return;
   }

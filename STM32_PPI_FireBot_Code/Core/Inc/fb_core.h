@@ -6,7 +6,7 @@
 #include <stdint.h>
 #include "fb_params.h"
 
-#define FB_VERSION      "2.0.0-stm32"
+#define FB_VERSION      "2.1.0-stm32"
 #define FB_MAX_STEPS    12
 #define FB_ALT_NONE     255
 
@@ -14,9 +14,10 @@
 enum { EV_CROSS = 0, EV_BAR = 1 };
 enum { A_GO = 0, A_TURN = 1, A_FIRE = 2, A_WAIT = 3, A_END = 4, A_STOP = 5, A_COUNT = 6 };
 enum { D_LEFT = 0, D_RIGHT = 1 };
+enum { O_CHECK = 1, O_SPRAY = 2, O_UTURN = 4, O_ALL = 7 };   /* switches of a FIRE step: flame check, spray, U-turn */
 
 typedef struct {
-  uint8_t  on;        /* 0 = SKIP this step (counted, robot drives straight over it) */
+  uint8_t  on;        /* 0 = SKIP this step (counted, robot drives straight over it), 1 = both teams, 2 = BLUE only, 3 = RED only */
   uint8_t  ev;        /* EV_CROSS / EV_BAR */
   uint8_t  act;       /* A_... */
   uint8_t  dir;       /* D_LEFT / D_RIGHT for the BLUE side; RED mirrors it */
@@ -25,12 +26,15 @@ typedef struct {
   uint8_t  alt_act;   /* action when a fire is already out and fire_skip = 1 (FB_ALT_NONE = none) */
   uint8_t  alt_dir;
   uint8_t  alt_next;  /* step after the alternative (0 = next) */
+  uint8_t  opt;       /* FIRE: O_CHECK + O_SPRAY + O_UTURN (7 = all, the normal way) */
 } fb_Step;
 
 /* ---- run phases ---- */
 enum {
   PH_WAIT = 0, PH_START_DELAY, PH_FOLLOW, PH_ADVANCE, PH_BRAKE, PH_TURN_OUT, PH_TURN_IN, PH_UTURN_OUT, PH_UTURN_IN,
-  PH_LOOK, PH_SPRAY, PH_VERIFY, PH_REFILL, PH_END_RUN, PH_END_ROLL, PH_RECOVER, PH_DONE, PH_ERROR, PH_TEST, PH_COUNT
+  PH_LOOK, PH_SPRAY, PH_VERIFY, PH_REFILL, PH_END_RUN, PH_END_ROLL, PH_RECOVER, PH_DONE, PH_ERROR, PH_TEST,
+  PH_SCAN, PH_AIM, PH_FSPRAY, PH_FVERIFY, PH_NOFIRE,   /* bench FIRE SCAN TEST (GUI "SCAN"), STM32 only */
+  PH_COUNT
 };
 /* telemetry "state" numbers = indexes of STATES in firebot/protocol.py */
 enum {
@@ -74,6 +78,9 @@ uint8_t  fb_cmd_start(bool from_pc);
 void     fb_cmd_stop(void);
 uint8_t  fb_cmd_tune(void);
 uint8_t  fb_cmd_test(bool on);
+bool     fb_test_mode(void);
+uint8_t  fb_cmd_scan(void);                    /* FIRE SCAN TEST: sweep the servo, aim, spray, verify */
+int      fb_servo_target(void);               /* servo angle the core wants now, -1 = hold noz_ang */                   /* true while in TEST mode (live, not the 5 ms telemetry copy) */
 uint8_t  fb_cmd_motor(int l, int r);
 uint8_t  fb_cmd_pump(int ms);
 uint8_t  fb_cmd_jump(int step, int fire_done);

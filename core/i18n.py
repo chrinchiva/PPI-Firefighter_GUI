@@ -45,6 +45,11 @@ def language():
     return _lang
 
 
+def say(template, *values):
+    """Translate a sentence with {} places in it, then fill in the values."""
+    return tr(template).format(*values)
+
+
 def tr(text):
     """Translate an English UI string. Unknown strings are returned unchanged."""
     if _lang == "en" or not text:

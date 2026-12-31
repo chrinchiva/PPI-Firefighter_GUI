@@ -136,7 +136,11 @@ PARAMS = [
     _p(_G, "line_w", 38, 20, 60, 1, "Black line width on the field (mm)"),
     # appended last on purpose: older robots keep the same setting numbers
     _p(_G, "n_sens", 5, 5, 8, 3, "Number of line sensors: 5 or 8 (set the real sensor pitch too)"),
+    # one number = one order of the sensor wires (0 = normal), so an order can never contain the same wire twice
+    _p(_G, "order5", 0, 0, 119, 1, "Sensor order code, 5 sensors (Mission > 1 SENSORS sets it)"),
+    _p(_G, "order8", 0, 0, 40319, 1, "Sensor order code, 8 sensors (Mission > 1 SENSORS sets it)"),
 ]
+HIDDEN = {"order5", "order8"}             # not in All Settings: a bare code means nothing to a person
 ARDUINO_COUNT = next(i for i, p in enumerate(PARAMS) if p.group == _ST)   # settings of the old Arduino firmware
 BY_NAME = {p.name: p for p in PARAMS}
 GROUPS = list(dict.fromkeys(p.group for p in PARAMS))

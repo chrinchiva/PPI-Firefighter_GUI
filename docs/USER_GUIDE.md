@@ -1,4 +1,4 @@
-# PPI FireBot Studio - user guide (version 1.2.0)
+# PPI FireBot Studio - user guide (version 1.3.0)
 
 ## Install
 1. On the GitHub page of the project open **Releases** and download `PPI-FireBot_Setup_<version>.exe`.
@@ -15,22 +15,47 @@ The tabs (Dashboard, Graphs, PID & Adaptive, Smart Tuner, Calibration, Testing, 
 ## 5 or 8 line sensors
 
 Calibration tab, card 1: choose **5 or 8** sensors (`n_sens`), type the real sensor **pitch** (mm, centre to centre)
-and the line width, then press **Save to robot EEPROM**. The Dashboard then shows S1..S5 or S1..S8.
+and the line width, then press **Save to robot EEPROM**. The Dashboard then shows them as on the robot,
+left to right S5..S1 or S8..S1 (S1 is always the far RIGHT sensor).
 Everything else works the same way: the position is always -2..+2, so the PID gains, the Smart Tuner, the mission
 table and the STOP-bar / CROSS rules need no change (counts set for 5 sensors are scaled for 8 by the robot).
-8 sensors need the STM32 board: OUT6..OUT8 go to PB3, PB4, PB6. The Arduino Uno/Nano supports 5 sensors only.
+8 sensors need the STM32 board: S1..S5 stay on the same pins, S6, S7, S8 go to PB3, PB4, PB6 (S8 = far left). The Arduino Uno/Nano supports 5 sensors only.
+
+## Setup Guide tab (start here)
+13 steps from "put the program in the robot" to "start the mission", in English or Khmer (buttons at the top right).
+Each step says what to do and how it works; **Open this page** brings you to the right place. The app ticks the steps it can check
+by itself, you tick the others. The same text is in [SETUP_GUIDE.md](SETUP_GUIDE.md).
 
 ## Mission tab (competition run, BLUE / RED)
-1. Upload `firmware/FireBotMission` to the robot (see `firmware/README.md`), connect, press *Read from robot*.
-2. **SIDE**: BLUE (Team A, table as written) or RED (Team B, left/right swapped automatically). Optional switch on the robot: setting `side_sw`.
-3. The table has one row per line the robot meets (count 1, 2, 3 ...): LINE kind (CROSS = 3 sensors, BAR = all 5), ACTION
-   (GO, TURN, FIRE, WAIT, END, STOP), direction, ADV ms (0 = use `turn_adv`), WAIT ms (0 = use `refill_ms`). The grey text below
-   the table says in words what the robot will do (and mirrors it for RED).
-4. Switch a row **OFF** to skip it: the robot still counts that line but drives straight over it.
-5. *Send table* uploads it, *Save to robot EEPROM* keeps it. Presets: both fires, fire 2 only, fire 1 only. *Save file / Load file* keep tables on the PC.
-6. **JUMP** after a manual reset: choose *Start at count* (and tick *robot already on fire line* when the fire is already out), press JUMP.
-   **SKIP** while running: gives up the step the robot is waiting for.
-7. Status line: side, count, which step is next, phase, lines ignored.
+Needs robot firmware 2.1.0 or newer for the sensor order, team-only steps and fire switches.
+Choose the side at the top: BLUE (Team A, plan as written) or RED (Team B, every left/right swapped automatically). Then go through the buttons 1 to 4.
+
+**1 SENSORS** - 5 or 8 sensors, and which wire belongs to which place. S1 is the far RIGHT sensor. A circle turns green when that sensor sees black.
+If the wires are in another order, press **Find the order for me** and slide a black card from right to left, or choose the input under each circle.
+Changing one swaps it with the other place, so no input can be used twice. The 5 and the 8 sensor bar keep their own order (settings `order5`, `order8`).
+
+**2 STEPS** - one card per line the robot meets (count 1, 2, 3 ...):
+- what the sensors see (CROSS line or STOP BAR) and what the robot does (drive straight, turn, put out the fire, stop and wait, stop then Safe Zone, stop here);
+- **BLUE team / RED team**: who uses this step. Without a tick the robot still counts the line but drives straight over it;
+- at a fire: **check flame** (off = always spray for the fixed time), **spray water** (off = only stop and look), **U-turn after**.
+
+The line at the top says if the plan reaches the Safe Zone, or at which count it goes wrong. During a run the yellow card is what the robot waits for.
+
+**3 FIELD** - the field picture. Pick a board layout or type your own **Width** (both lanes together) and **Length** in metres and press *Redraw*;
+the size is remembered on this PC. The edge numbers are centimetres for marking the boards, thin brown lines are board joints, the circles are the
+line counts of your plan. *Save picture* writes a PNG to print. The tape (38 mm), stop bars (250 mm) and Safe Zone (600 mm) keep their real size.
+The picture does not change robot settings: after changing the real field, test the robot again.
+
+**4 CHECK** - green = good, yellow = look at it, red = fix it first. It checks the link, every sensor (it must have seen black and white), sensor
+spacing, flame sensor, the route of both teams, the start position, and that the robot has the same plan and it is saved. *Open* goes to the place to fix it.
+
+**Expert table** - the same plan as a table with every number (ADV ms: 0 = `turn_adv`, WAIT ms: 0 = `refill_ms`).
+
+At the bottom: *Send table* puts the plan in the robot, *Save to robot EEPROM* (left side) keeps it after power off. Presets: both fires, fire 2 only,
+fire 1 only. *Save file / Load file* keep plans on the PC.
+**JUMP** after a manual reset: choose *Start at count* (tick *robot already on fire line* when the fire is already out), press JUMP.
+**SKIP** while running: gives up the step the robot is waiting for.
+
 All other numbers (cross debounce, brake, turn times, water stop, end of run) are in *All Settings* -> *Cross line* and *Mission*.
 
 ## Wiring

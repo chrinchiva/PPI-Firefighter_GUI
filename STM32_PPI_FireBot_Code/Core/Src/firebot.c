@@ -53,10 +53,31 @@ static void heartbeat_led_init(void) {         /* PC13, in case the .ioc does no
   HAL_GPIO_Init(FB_HB_LED_PORT, &g);
 }
 
+static int servo_test = -1;     /* angle the GUI asked for in TEST mode, -1 = none */
+static int servo_now = 90;
+
+uint8_t hal_servo_test(int angle) {
+#if FB_USE_SERVO
+  if (!fb_test_mode()) return ACK_NOT_ALLOWED;
+  servo_test = angle < 0 ? 0 : angle > 180 ? 180 : angle;
+  return ACK_OK;
+#else
+  (void)angle;
+  return ACK_DISABLED;
+#endif
+}
+
+int hal_servo_angle(void) { return servo_now; }
+
 static void servo_hold(void) {
 #if FB_USE_SERVO
-  /* the flame sensor sits on the servo: keep it at noz_ang (90 = straight ahead) */
-  float lo = fb_P[P_srv_min], hi = fb_P[P_srv_max], a = fb_P[P_noz_ang];
+  /* the flame sensor sits on the servo: keep it at noz_ang (90 = straight ahead);
+     in TEST mode the GUI may turn it (slider / flame sweep) until TEST mode ends */
+  if (!fb_test_mode()) servo_test = -1;
+  float lo = fb_P[P_srv_min], hi = fb_P[P_srv_max];
+  int want = fb_servo_target();                        /* FIRE SCAN TEST moves the servo itself */
+  float a = servo_test >= 0 ? (float)servo_test : want >= 0 ? (float)want : fb_P[P_noz_ang];
+  servo_now = (int)(a + 0.5f);
   uint32_t us = (uint32_t)(lo + (hi - lo) * a / 180.0f);
   if (us != servo_us) { servo_us = us; __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, us); }
 #endif

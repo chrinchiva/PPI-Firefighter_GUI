@@ -10,6 +10,9 @@ ALT_NONE = 255
 EVENTS = ["CROSS", "BAR"]                          # CROSS = 3+ sensors (incl. an outer one) black, BAR = all 5 black
 ACTIONS = ["GO", "TURN", "FIRE", "WAIT", "END", "STOP"]
 DIRS = ["LEFT", "RIGHT"]
+TEAMS = ["BLUE", "RED"]
+OFF, BOTH, ONLY_BLUE, ONLY_RED = range(4)          # Step.on
+O_CHECK, O_SPRAY, O_UTURN, O_ALL = 1, 2, 4, 7      # Step.opt: the switches of a FIRE step
 ACTION_HELP = {
     "GO": "drive straight over the line (it is still counted)",
     "TURN": "turn onto the new line",
@@ -22,7 +25,7 @@ ACTION_HELP = {
 
 @dataclass
 class Step:
-    on: int = 1              # 0 = SKIP: the line is counted but the robot just drives straight over it
+    on: int = 1              # 0 = SKIP (counted, the robot just drives straight over it), 1 = both teams, 2 = BLUE only, 3 = RED only
     ev: int = 0              # EVENTS index
     act: int = 0             # ACTIONS index
     dir: int = 0             # DIRS index (BLUE side; RED is mirrored)
@@ -31,6 +34,10 @@ class Step:
     alt_act: int = ALT_NONE  # action to use once a fire is out and setting fire_skip = 1
     alt_dir: int = 0
     alt_next: int = 0        # step to continue with after the alternative (0 = the next one)
+    opt: int = O_ALL         # FIRE: O_CHECK flame check + O_SPRAY pump + O_UTURN (firmware 2.1 and newer)
+
+    def used_by(self, side):
+        return self.on == BOTH or self.on == ONLY_BLUE + side
 
     def args(self, number):
         return [number] + [getattr(self, f.name) for f in fields(self)]
@@ -40,7 +47,7 @@ class Step:
         return cls(*[int(v) for v in values])
 
     def valid(self):
-        return (self.on in (0, 1) and self.ev in (0, 1) and 0 <= self.act < len(ACTIONS) and self.dir in (0, 1)
+        return (self.on in (0, 1, 2, 3) and 0 <= self.opt <= O_ALL and self.ev in (0, 1) and 0 <= self.act < len(ACTIONS) and self.dir in (0, 1)
                 and 0 <= self.adv <= 5000 and 0 <= self.wait <= 20000
                 and (self.alt_act == ALT_NONE or (0 <= self.alt_act < len(ACTIONS) and self.alt_dir in (0, 1)
                                                   and 0 <= self.alt_next <= MAX_STEPS)))
@@ -84,7 +91,7 @@ def describe(step, number, side=0):
     def d(i):
         return DIRS[(i ^ side) & 1]
     line = EVENTS[step.ev]
-    if not step.on:
+    if not step.used_by(side):
         return f"Count {number}: a {line} line -> SKIPPED (drives straight over it)"
 
     def what(act, dr):
@@ -92,7 +99,9 @@ def describe(step, number, side=0):
         if name == "TURN":
             return f"TURN {d(dr)}"
         if name == "FIRE":
-            return f"STOP, flame check, spray, U-turn {d(dr)}"
+            parts = ["STOP"] + [t for bit, t in ((O_CHECK, "flame check"), (O_SPRAY, "spray"),
+                                                 (O_UTURN, f"U-turn {d(dr)}")) if step.opt & bit]
+            return ", ".join(parts if step.opt & O_UTURN else parts + ["then straight on"])
         if name == "WAIT":
             return "STOP and wait"
         if name == "END":
@@ -105,6 +114,11 @@ def describe(step, number, side=0):
         text += f"   |  if a fire is out: {what(step.alt_act, step.alt_dir)}"
         text += f" then step {step.alt_next}" if step.alt_next else ""
     return text
+
+
+def works_on_old_firmware(step):
+    """False when the step needs firmware 2.1 (one team only, or a fire switch is off)."""
+    return step.on in (OFF, BOTH) and step.opt == O_ALL
 
 
 def to_json(steps, m_steps):

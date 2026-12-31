@@ -10,7 +10,8 @@ ACKS = ["OK", "unknown command", "bad value", "not allowed in this state",
 # what the Mission firmware does right now (frame "S"): index = phase number in firmware/fb_core.h
 MISSION_PHASES = ["WAIT", "START DELAY", "FOLLOW LINE", "ADVANCE", "BRAKE", "TURN", "TURN (find line)", "U-TURN",
                   "U-TURN (find line)", "FLAME CHECK", "SPRAY", "VERIFY", "WATER STOP", "RUN TO END", "ROLL ON",
-                  "RECOVER LINE", "DONE", "ERROR", "TEST"]
+                  "RECOVER LINE", "DONE", "ERROR", "TEST",
+                  "FIRE SCAN", "AIM", "SPRAY (scan test)", "VERIFY (scan test)", "NO FIRE FOUND"]   # STM32: FIRE SCAN TEST
 LAST_EVENT = ["-", "CROSS", "BAR"]
 F_ADAPT, F_OSC, F_FAST, F_CROSS, F_PUMP, F_FLAME, F_TUNE, F_REMOTE = (1 << i for i in range(8))
 

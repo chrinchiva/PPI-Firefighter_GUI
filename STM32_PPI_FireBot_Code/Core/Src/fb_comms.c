@@ -71,19 +71,19 @@ static void send_param(int i) {
 static void send_step(int i) {
   const fb_Step* s = &fb_steps[i - 1];
   char b[72];
-  snprintf(b, sizeof(b), "M,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u", i, s->on, s->ev, s->act, s->dir, s->adv, s->wait,
-           s->alt_act, s->alt_dir, s->alt_next);
+  snprintf(b, sizeof(b), "M,%d,%u,%u,%u,%u,%u,%u,%u,%u,%u,%u", i, s->on, s->ev, s->act, s->dir, s->adv, s->wait,
+           s->alt_act, s->alt_dir, s->alt_next, s->opt);
   put_frame(b);
 }
 
 static void send_tele(uint32_t loop_us) {
   char b[150];
   const fb_Live* l = &fb_L;
-  snprintf(b, sizeof(b), "T,%u,%lu,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%u,0,%u,%u,%u,%lu",
+  snprintf(b, sizeof(b), "T,%u,%lu,%u,%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%u,%u,%d,%u,%u,%u,%lu",
            seq++, (unsigned long)hal_millis(), fb_state_number(), l->mask,
            (int)(l->pos * 100), (int)(l->err * 100), (int)(l->p * 10), (int)(l->i * 10), (int)(l->d * 10), (int)(l->corr * 10),
            (int)(l->kp * 100), (int)(l->ki * 100), (int)(l->kd * 100), l->base, l->pwm_l, l->pwm_r,
-           l->count, l->flame, l->spray, l->error, l->flags, (unsigned long)loop_us);
+           l->count, l->flame, hal_servo_angle(), l->spray, l->error, l->flags, (unsigned long)loop_us);
   put_frame(b);
 }
 
@@ -131,7 +131,8 @@ static void run_command(long id, char** f, int n) {
   if (!strcmp(c, "TEST"))  { ack(id, n > 1 ? fb_cmd_test(ival(f[1]) != 0) : (uint8_t)ACK_BAD_VALUE); return; }
   if (!strcmp(c, "MOT"))   { ack(id, n > 2 ? fb_cmd_motor((int)ival(f[1]), (int)ival(f[2])) : (uint8_t)ACK_BAD_VALUE); return; }
   if (!strcmp(c, "PUMP"))  { ack(id, n > 1 ? fb_cmd_pump((int)ival(f[1])) : (uint8_t)ACK_BAD_VALUE); return; }
-  if (!strcmp(c, "SRV") || !strcmp(c, "SCAN")) { ack(id, ACK_DISABLED); return; }
+  if (!strcmp(c, "SRV"))   { ack(id, n > 1 ? hal_servo_test((int)ival(f[1])) : (uint8_t)ACK_BAD_VALUE); return; }
+  if (!strcmp(c, "SCAN"))  { ack(id, fb_cmd_scan()); return; }
   if (!strcmp(c, "SIDE"))  { ack(id, n > 1 ? fb_cmd_side((int)ival(f[1])) : (uint8_t)ACK_BAD_VALUE); return; }
   if (!strcmp(c, "SKIP"))  { ack(id, fb_cmd_skip()); return; }
   if (!strcmp(c, "JUMP"))  { ack(id, n > 1 ? fb_cmd_jump((int)ival(f[1]), n > 2 ? (int)ival(f[2]) : -1) : (uint8_t)ACK_BAD_VALUE); return; }
@@ -146,6 +147,7 @@ static void run_command(long id, char** f, int n) {
     s.on = (uint8_t)ival(f[2]); s.ev = (uint8_t)ival(f[3]); s.act = (uint8_t)ival(f[4]); s.dir = (uint8_t)ival(f[5]);
     s.adv = (uint16_t)ival(f[6]); s.wait = (uint16_t)ival(f[7]);
     s.alt_act = (uint8_t)ival(f[8]); s.alt_dir = (uint8_t)ival(f[9]); s.alt_next = (uint8_t)ival(f[10]);
+    s.opt = n > 11 ? (uint8_t)ival(f[11]) : (uint8_t)O_ALL;        // older apps do not send it
     ack(id, fb_set_step((int)ival(f[1]), &s) ? ACK_OK : ACK_BAD_VALUE);
     return;
   }

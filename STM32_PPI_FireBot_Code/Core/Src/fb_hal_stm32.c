@@ -3,6 +3,7 @@
  * Serial: USART2 (PA2 TX, PA3 RX) 115200 8N1, interrupt driven, to the ESP8266 Wi-Fi bridge or a USB-UART. */
 #include <string.h>
 #include "fb_hal.h"
+#include "fb_core.h"
 #include "firebot_config.h"
 
 extern TIM_HandleTypeDef htim2;
@@ -18,11 +19,15 @@ uint32_t hal_micros(void) { return HAL_GetTick() * 1000U; }      /* not used for
 /* ================= sensors ================= */
 uint8_t hal_sensor_count(void) { return LINE_COUNT; }
 
-uint8_t hal_read_sensors(void) {          /* all 8 inputs; the robot logic uses the first 5 or 8 (setting n_sens) */
+/* The robot logic wants bit0 = far LEFT ... bit n-1 = far RIGHT.  S1 is the far RIGHT sensor in both modes,
+ * so with n sensors S1 goes to bit n-1 and Sn to bit 0 (5: S5 = PB12 far left, 8: S8 = PB6 far left). */
+uint8_t hal_read_sensors(void) {
   GPIO_TypeDef *const ports[LINE_COUNT] = LINE_PORTS;
   const uint16_t pins[LINE_COUNT] = LINE_PINS;
+  const uint8_t n = (fb_P[P_n_sens] > 6.5f && LINE_COUNT >= 8) ? 8 : 5;
   uint8_t m = 0;
-  for (uint8_t i = 0; i < LINE_COUNT; i++) if (HAL_GPIO_ReadPin(ports[i], pins[i]) == GPIO_PIN_SET) m |= (uint8_t)(1u << i);
+  for (uint8_t k = 0; k < n; k++)                       /* k = 0 is S1 */
+    if (HAL_GPIO_ReadPin(ports[k], pins[k]) == GPIO_PIN_SET) m |= (uint8_t)(1u << (n - 1 - k));
   return m;
 }
 

@@ -1,6 +1,8 @@
 """Start-with-computer: simulated Windows registry, and the Linux autostart file."""
 import sys
 
+import pytest
+
 from core import autostart
 
 
@@ -61,6 +63,7 @@ def test_frozen_command_is_only_the_exe(monkeypatch):
     assert autostart.command_line() == '"' + sys.executable + '"'
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux only")
 def test_linux_autostart_file(monkeypatch, tmp_path):
     monkeypatch.setattr(autostart, "_winreg", None)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))

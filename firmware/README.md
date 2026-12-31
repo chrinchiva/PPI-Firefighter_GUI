@@ -28,10 +28,20 @@ CROSS = at least `cross_min` sensors black including an outer one. `cross_min = 
 The position is always -2..+2 (8 sensors are scaled to it, so `kp`/`kd` stay valid), "outer" = S1 and the last sensor,
 "centre" = S3 (5) or S4+S5 (8), and counts written for 5 sensors are scaled for 8: `stop_min` 5 -> 8, 4 -> 6, 3 -> 5
 (same for a non-zero `cross_min`). Type the real `pitch` of the 8-sensor bar (typically 10-16 mm).
-Pins: STM32 OUT6..OUT8 = PB3, PB4, PB6 (5 V tolerant). Arduino Uno/Nano: 5 sensors only (no free pins).
+Pins: STM32 S6..S8 = PB3, PB4, PB6 (5 V tolerant; S1 = far right, S8 = far left). Arduino Uno/Nano: 5 sensors only (no free pins).
 On the RED side every LEFT/RIGHT is swapped automatically, so you keep ONE table.
 
 STM32CubeIDE (HAL, Blue Pill): see `STM32CubeIDE/README.md` (drop-in for your `FireBot_Init/Task` project, same core).
+
+## Sensor order, team steps and fire switches (2.1.0)
+| Setting | Meaning |
+|---|---|
+| `order5`, `order8` | Order of the sensor wires as one number, 0 = normal. The app writes it (Mission > 1 SENSORS); do not type it by hand. |
+| table column `on` | 0 = nobody, 1 = both teams, 2 = BLUE only, 3 = RED only. A step that is not used is counted and driven over. |
+| table column `opt` | sum of 1 = check flame, 2 = spray water, 4 = U-turn after the fire (7 = all, the default) |
+
+STM32: saved settings of older firmware are kept. **Arduino Uno / Nano: the table grew, so after uploading 2.1.0 the robot starts with the default
+settings.** Before uploading press *Save profile (PC file)* and *Save file* (mission table), and load them again afterwards.
 
 ## Things you will tune on the real robot
 - `turn_adv` (ms): drive forward before a turn, about the distance axle -> sensor bar. Wrong value = turn starts early/late.
@@ -48,6 +58,8 @@ STM32CubeIDE (HAL, Blue Pill): see `STM32CubeIDE/README.md` (drop-in for your `F
 
 ## Checking without a robot
 `firmware/sim/build.sh` builds a PC simulator that runs this exact firmware code on a model of the Rev B field
-(differential drive, 5 or 8 sensors, LED fires, pump). `./sim` = 68 scenarios (both sides, both fires, speeds, noise, start errors,
+(differential drive, 5 or 8 sensors, LED fires, pump). `./sim` = 95 scenarios (both sides, both fires, speeds, noise, start errors,
 edited tables, jumps, and the same set with 8 sensors at 10-18 mm pitch); `./sim --sweep 200 7` = random robots
-(`SIMNS=8 ./sim --sweep 200 7` with 8 sensors). This proves the logic, **not** your motors or sensors.
+(`SIMNS=8 ./sim --sweep 200 7` with 8 sensors). 
+`build_stm32.sh` builds the same tests with the STM32 C code. `SIMFIELD=4.8x3.6 ./sim` uses another field size, `./sim --migrate` tests old saved settings.
+This proves the logic, **not** your motors or sensors.
